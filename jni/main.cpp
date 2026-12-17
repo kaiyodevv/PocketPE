@@ -1,6 +1,6 @@
-// Etapa 6: andar, pular, quebrar e colocar blocos.
-// Esquerda da tela: joystick (toque e arraste). Direita: arraste para olhar.
-// Botoes: verde = pular, vermelho = quebrar, azul = colocar, quadrado de cima = trocar bloco.
+// Etapa 7: controles no estilo do Minecraft PE (setas, barra de blocos, menu de blocos).
+// Setas: andar. Botao do meio: pular. Arraste na tela: olhar.
+// Toque rapido: colocar bloco. Segurar: quebrar bloco.
 #include <EGL/egl.h>
 #include <GLES/gl.h>
 #include <android_native_app_glue.h>
@@ -68,6 +68,7 @@ static int textura(unsigned char id, int face, bool nevado) {
         case BLOCK_LEAVES: return T_FOLHA;
         case BLOCK_GRAVEL: case BLOCK_CLAY: return T_CASCALHO;
         case BLOCK_ICE: return T_GELO;
+        case BLOCK_SNOW_BLOCK: return T_NEVE;
         case BLOCK_BEDROCK: return T_ROCHA;
         case BLOCK_CACTUS: case BLOCK_PUMPKIN: return T_CACTO;
         case BLOCK_ORE_COAL: case BLOCK_ORE_IRON: case BLOCK_ORE_GOLD: case BLOCK_ORE_DIAMOND:
@@ -154,9 +155,12 @@ static const float ALTURA_OLHOS = 1.62f, LARG = 0.3f, ALTURA = 1.8f;
 static float pos[3];            // pes do jogador: x, y, z
 static float vy = 0, yaw = 0, pitch = 0;
 static bool noChao = false;
-static int tipo = 0;
-static const unsigned char TIPOS[6] = { BLOCK_DIRT, BLOCK_STONE, BLOCK_SAND, BLOCK_LOG,
-                                        BLOCK_LEAVES, BLOCK_GRAVEL };
+static int sel = 0;   // espaco selecionado da barra
+static unsigned char barra[5] = { BLOCK_GRASS, BLOCK_DIRT, BLOCK_STONE, BLOCK_SAND, BLOCK_LOG };
+#define NINV 12
+static const unsigned char INV[NINV] = { BLOCK_GRASS, BLOCK_DIRT, BLOCK_STONE, BLOCK_SAND,
+    BLOCK_SANDSTONE, BLOCK_GRAVEL, BLOCK_LOG, BLOCK_LEAVES, BLOCK_SNOW_BLOCK, BLOCK_ICE,
+    BLOCK_CACTUS, BLOCK_ORE_COAL };
 
 static bool colide(float x, float y, float z) {
     int x0 = (int)floorf(x - LARG), x1 = (int)floorf(x + LARG);
@@ -279,22 +283,31 @@ static void colocar() {
     if (pos[0] - LARG < a.ax + 1 && pos[0] + LARG > a.ax &&
         pos[1] < a.ay + 1 && pos[1] + ALTURA > a.ay &&
         pos[2] - LARG < a.az + 1 && pos[2] + LARG > a.az) return;   // nao coloca dentro de voce
-    mundo.blocos[a.ax][a.az][a.ay] = TIPOS[tipo];
+    mundo.blocos[a.ax][a.az][a.ay] = barra[sel];
     editado(a.ax, a.az);
 }
 //=== FIM LOGICA
 
-struct Dedo { bool ativo; int papel; float x, y, x0, y0; };
-// papel: 1 joystick, 2 olhar, 3 pular, 4 quebrar, 5 colocar, 6 trocar bloco
+
+enum { P_NADA, P_CIMA, P_BAIXO, P_ESQ, P_DIR, P_PULO, P_PAUSA, P_SLOT, P_MAIS,
+       P_OLHAR, P_INV, P_FECHAR };
+
+struct Dedo {
+    bool ativo; int papel, extra;
+    float x, y, mov;
+    double t0, ultimoAcao;
+    bool quebrou;
+};
 
 struct Tela {
     EGLDisplay display;
     EGLSurface surface;
     EGLContext context;
-    GLuint atlas;
+    GLuint atlas, hud;
     int largura, altura;
     int quadros, fps;
     double inicio;
+    bool pausado, inventario;
     Dedo dedos[10];
 };
 
@@ -335,6 +348,40 @@ static GLuint criarAtlas() {
     return id;
 }
 
+// Imagem 32x16 com o coracao (em 0,0) e o icone de armadura (em 9,0), 9x9 pixels cada
+static GLuint criarHud() {
+    static const char* coracao[9] = {
+        "..KK.KK..", ".KRRKRRK.", "KRWRRRRRK", "KRRRRRRRK", "KRRRRRRRK",
+        ".KRRRRRK.", "..KRRRK..", "...KRK...", "....K...." };
+    static const char* armadura[9] = {
+        ".KKK.KKK.", "KGGGKGGGK", "KGLGGGLGK", "KGGGGGGGK", ".KGGGGGK.",
+        ".KGGGGGK.", ".KGGGGGK.", ".KGGGGGK.", "..KKKKK.." };
+    static unsigned char p[16 * 32 * 4];
+    for (int i = 0; i < 16 * 32 * 4; i++) p[i] = 0;
+    for (int y = 0; y < 9; y++)
+        for (int x = 0; x < 9; x++) {
+            for (int k = 0; k < 2; k++) {
+                char ch = k == 0 ? coracao[y][x] : armadura[y][x];
+                unsigned char r = 0, g = 0, b = 0, a = 255;
+                if (ch == '.') a = 0;
+                else if (ch == 'R') { r = 220; g = 30; b = 30; }
+                else if (ch == 'W') { r = 255; g = 170; b = 170; }
+                else if (ch == 'G') { r = 165; g = 165; b = 165; }
+                else if (ch == 'L') { r = 225; g = 225; b = 225; }
+                else if (k == 1) { r = g = b = 60; }
+                unsigned char* c = &p[(y * 32 + x + k * 9) * 4];
+                c[0] = r; c[1] = g; c[2] = b; c[3] = a;
+            }
+        }
+    GLuint id;
+    glGenTextures(1, &id);
+    glBindTexture(GL_TEXTURE_2D, id);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 32, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, p);
+    return id;
+}
+
 static void iniciar(android_app* app, Tela* t) {
     const EGLint attrs[] = { EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
         EGL_RED_SIZE, 5, EGL_GREEN_SIZE, 6, EGL_BLUE_SIZE, 5,
@@ -361,6 +408,7 @@ static void iniciar(android_app* app, Tela* t) {
     glFrustumf(-0.1f * a, 0.1f * a, -0.1f, 0.1f, 0.2f, 150.0f);
     glMatrixMode(GL_MODELVIEW);
     t->atlas = criarAtlas();
+    t->hud = criarHud();
 
     if (!pronto) {
         glClearColor(0.3f, 0.3f, 0.3f, 1.0f);   // tela cinza enquanto o mundo e criado
@@ -384,25 +432,61 @@ static void encerrar(Tela* t) {
     t->display = EGL_NO_DISPLAY;
 }
 
-// --- botoes na tela
-static void retBotao(const Tela* t, int b, float* x, float* y, float* s) {
-    *s = 0.19f * t->altura;
-    float m = 0.025f * t->altura;
-    switch (b) {
-        case 0: *x = t->largura - *s - m;       *y = t->altura - *s - m; break;       // pular
-        case 1: *x = t->largura - *s - m;       *y = t->altura - 2 * *s - 2 * m; break; // quebrar
-        case 2: *x = t->largura - 2 * *s - 2 * m; *y = t->altura - *s - m; break;     // colocar
-        default: *x = t->largura - *s - m;      *y = m; break;                        // trocar
-    }
+// --- posicoes dos botoes (tudo proporcional a altura da tela)
+struct Ret { float x, y, w, h; };
+static bool dentro(const Ret& r, float x, float y) {
+    return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 }
 
-static int papelPara(const Tela* t, float x, float y) {
-    for (int b = 0; b < 4; b++) {
-        float bx, by, s;
-        retBotao(t, b, &bx, &by, &s);
-        if (x >= bx && x < bx + s && y >= by && y < by + s) return 3 + b;
+static Ret rBotao(const Tela* t, int p) {
+    float H = (float)t->altura;
+    float passo = 0.12f * H, bs = 0.10f * H, m = 0.02f * H;
+    float cx = m + 1.5f * passo, cy = H - m - 1.5f * passo;
+    float x = cx, y = cy;
+    if (p == P_CIMA) y -= passo;
+    if (p == P_BAIXO) y += passo;
+    if (p == P_ESQ) x -= passo;
+    if (p == P_DIR) x += passo;
+    if (p == P_PAUSA) { Ret r = { t->largura - bs - 0.02f * H, 0.02f * H, bs, bs }; return r; }
+    Ret r = { x - bs / 2, y - bs / 2, bs, bs };
+    return r;
+}
+static Ret rSlot(const Tela* t, int i) {   // 0..4 blocos, 5 = botao "..."
+    float H = (float)t->altura, sz = 0.105f * H;
+    Ret r = { (t->largura - 6 * sz) / 2 + i * sz, H - sz - 0.01f * H, sz, sz };
+    return r;
+}
+static Ret rPainel(const Tela* t) {
+    Ret r = { 0.1f * t->largura, 0.08f * t->altura, 0.8f * t->largura, 0.84f * t->altura };
+    return r;
+}
+static Ret rInvItem(const Tela* t, int i) {
+    Ret p = rPainel(t);
+    float c = (p.w - 8) / 6;
+    Ret r = { p.x + 4 + (i % 6) * c, p.y + 0.16f * t->altura + (i / 6) * c, c, c };
+    return r;
+}
+static Ret rFechar(const Tela* t) {
+    Ret p = rPainel(t);
+    float s = 0.09f * t->altura;
+    Ret r = { p.x + p.w - s - 3, p.y + 3, s, s };
+    return r;
+}
+
+static int papelPara(const Tela* t, float x, float y, int* extra) {
+    *extra = 0;
+    if (t->inventario) {
+        if (dentro(rFechar(t), x, y)) return P_FECHAR;
+        for (int i = 0; i < NINV; i++)
+            if (dentro(rInvItem(t, i), x, y)) { *extra = i; return P_INV; }
+        if (!dentro(rPainel(t), x, y)) return P_FECHAR;
+        return P_NADA;
     }
-    return x < t->largura * 0.45f ? 1 : 2;
+    for (int p = P_CIMA; p <= P_PAUSA; p++)
+        if (dentro(rBotao(t, p), x, y)) return p;
+    for (int i = 0; i < 6; i++)
+        if (dentro(rSlot(t, i), x, y)) { *extra = i; return i < 5 ? P_SLOT : P_MAIS; }
+    return P_OLHAR;
 }
 
 static bool segurando(const Tela* t, int papel) {
@@ -426,14 +510,18 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
 
     if (acao == AMOTION_EVENT_ACTION_DOWN || acao == AMOTION_EVENT_ACTION_POINTER_DOWN) {
         int id = AMotionEvent_getPointerId(ev, idx);
-        if (id >= 0 && id < 10) {
-            float x = AMotionEvent_getX(ev, idx), y = AMotionEvent_getY(ev, idx);
-            int papel = papelPara(t, x, y);
-            if (papel == 1 && segurando(t, 1)) papel = 0;   // so um joystick
-            Dedo& d = t->dedos[id];
-            d.ativo = true; d.papel = papel; d.x = d.x0 = x; d.y = d.y0 = y;
-            if (papel == 6) tipo = (tipo + 1) % 6;
-        }
+        if (id < 0 || id >= 10) return 1;
+        float x = AMotionEvent_getX(ev, idx), y = AMotionEvent_getY(ev, idx);
+        Dedo& d = t->dedos[id];
+        d.ativo = true; d.x = x; d.y = y; d.mov = 0; d.t0 = agora();
+        d.ultimoAcao = 0; d.quebrou = false; d.extra = 0; d.papel = P_NADA;
+        if (t->pausado) { t->pausado = false; return 1; }   // qualquer toque continua o jogo
+        d.papel = papelPara(t, x, y, &d.extra);
+        if (d.papel == P_SLOT) sel = d.extra;
+        else if (d.papel == P_MAIS) t->inventario = true;
+        else if (d.papel == P_PAUSA) t->pausado = true;
+        else if (d.papel == P_INV) { barra[sel] = INV[d.extra]; t->inventario = false; }
+        else if (d.papel == P_FECHAR) t->inventario = false;
     } else if (acao == AMOTION_EVENT_ACTION_MOVE) {
         int n = AMotionEvent_getPointerCount(ev);
         for (int i = 0; i < n; i++) {
@@ -441,17 +529,25 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
             if (id < 0 || id >= 10 || !t->dedos[id].ativo) continue;
             Dedo& d = t->dedos[id];
             float x = AMotionEvent_getX(ev, i), y = AMotionEvent_getY(ev, i);
-            if (d.papel == 2) {
-                yaw += (x - d.x) * 0.35f;
-                pitch -= (y - d.y) * 0.35f;
+            float ddx = x - d.x, ddy = y - d.y;
+            if (d.papel == P_OLHAR && !t->inventario && !t->pausado) {
+                yaw += ddx * 0.35f;
+                pitch -= ddy * 0.35f;
                 if (pitch > 89) pitch = 89;
                 if (pitch < -89) pitch = -89;
+                d.mov += fabsf(ddx) + fabsf(ddy);
             }
             d.x = x; d.y = y;
         }
     } else if (acao == AMOTION_EVENT_ACTION_UP || acao == AMOTION_EVENT_ACTION_POINTER_UP) {
         int id = AMotionEvent_getPointerId(ev, idx);
-        if (id >= 0 && id < 10) t->dedos[id].ativo = false;
+        if (id >= 0 && id < 10 && t->dedos[id].ativo) {
+            Dedo& d = t->dedos[id];
+            // toque rapido sem arrastar = colocar bloco
+            if (d.papel == P_OLHAR && !d.quebrou && d.mov < 12 && agora() - d.t0 < 0.3 &&
+                !t->inventario && !t->pausado) colocar();
+            d.ativo = false;
+        }
     } else if (acao == AMOTION_EVENT_ACTION_CANCEL) {
         for (int i = 0; i < 10; i++) t->dedos[i].ativo = false;
     }
@@ -468,18 +564,39 @@ static void quad(float x, float y, float w, float h, float r, float g, float b, 
     float v[8] = { x, y, x + w, y, x, y + h, x + w, y + h };
     desenhaV(GL_TRIANGLE_STRIP, v, 4, r, g, b, a);
 }
-static void disco(float cx, float cy, float R, float r, float g, float b, float a) {
-    float v[36];
-    v[0] = cx; v[1] = cy;
-    for (int i = 0; i <= 16; i++) {
-        v[2 + i * 2] = cx + cosf(i * PI / 8) * R;
-        v[3 + i * 2] = cy + sinf(i * PI / 8) * R;
-    }
-    desenhaV(GL_TRIANGLE_FAN, v, 18, r, g, b, a);
+static void moldura(const Ret& r, float e, float cr, float cg, float cb, float a) {
+    quad(r.x, r.y, r.w, e, cr, cg, cb, a);
+    quad(r.x, r.y + r.h - e, r.w, e, cr, cg, cb, a);
+    quad(r.x, r.y, e, r.h, cr, cg, cb, a);
+    quad(r.x + r.w - e, r.y, e, r.h, cr, cg, cb, a);
+}
+static void triangulo(float a, float b, float c, float d, float e, float f,
+                      float r, float g, float bl, float al) {
+    float v[6] = { a, b, c, d, e, f };
+    desenhaV(GL_TRIANGLES, v, 3, r, g, bl, al);
 }
 static void linhas(const float* v, int n, float a) {
-    glLineWidth(3);
+    glLineWidth(2);
     desenhaV(GL_LINES, v, n, 1, 1, 1, a);
+}
+static void texQuad(GLuint tex, float x, float y, float w, float h,
+                    float u0, float v0, float u1, float v1) {
+    float v[8] = { x, y, x + w, y, x, y + h, x + w, y + h };
+    float uv[8] = { u0, v0, u1, v0, u0, v1, u1, v1 };
+    glEnable(GL_TEXTURE_2D);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glColor4f(1, 1, 1, 1);
+    glVertexPointer(2, GL_FLOAT, 0, v);
+    glTexCoordPointer(2, GL_FLOAT, 0, uv);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glDisable(GL_TEXTURE_2D);
+}
+static void iconeBloco(const Tela* t, unsigned char id, const Ret& r, float margem) {
+    int tile = textura(id, 4, false);
+    float u0 = (float)tile / TILES + 0.002f, u1 = (float)(tile + 1) / TILES - 0.002f;
+    texQuad(t->atlas, r.x + margem, r.y + margem, r.w - 2 * margem, r.h - 2 * margem, u0, 0, u1, 1);
 }
 
 static void desenharHud(Tela* t) {
@@ -500,58 +617,83 @@ static void desenharHud(Tela* t) {
     glLoadIdentity();
 
     float W = (float)t->largura, H = (float)t->altura;
-    // mira
-    quad(W / 2 - 7, H / 2 - 1, 14, 2, 1, 1, 1, 0.8f);
-    quad(W / 2 - 1, H / 2 - 7, 2, 14, 1, 1, 1, 0.8f);
-    // contador: cada quadradinho = 5 quadros por segundo
-    for (int i = 0; i < t->fps / 5 && i < 20; i++) quad(4 + i * 8.0f, 4, 6, 6, 1, 1, 1, 0.9f);
 
-    // joystick
-    for (int i = 0; i < 10; i++) {
-        const Dedo& d = t->dedos[i];
-        if (!d.ativo || d.papel != 1) continue;
-        float R = 0.2f * H, dx = d.x - d.x0, dy = d.y - d.y0;
-        float len = sqrtf(dx * dx + dy * dy);
-        if (len > R) { dx *= R / len; dy *= R / len; }
-        disco(d.x0, d.y0, R, 1, 1, 1, 0.20f);
-        disco(d.x0 + dx, d.y0 + dy, R * 0.4f, 1, 1, 1, 0.45f);
+    if (!t->inventario) {
+        // mira
+        quad(W / 2 - 6, H / 2 - 1, 12, 2, 1, 1, 1, 0.8f);
+        quad(W / 2 - 1, H / 2 - 6, 2, 12, 1, 1, 1, 0.8f);
+
+        // coracoes e armadura
+        float hs = 0.046f * H, ox = 0.015f * H, oy = 0.015f * H;
+        for (int i = 0; i < 10; i++)
+            texQuad(t->hud, ox + i * hs, oy, hs, hs, 0, 0, 9.0f / 32, 9.0f / 16);
+        for (int i = 0; i < 10; i++)
+            texQuad(t->hud, ox + 10 * hs + hs + i * hs, oy, hs, hs, 9.0f / 32, 0, 18.0f / 32, 9.0f / 16);
+        // contador: cada quadradinho = 5 quadros por segundo
+        for (int i = 0; i < t->fps / 5 && i < 20; i++)
+            quad(ox + i * 5.0f, oy + hs + 3, 3, 3, 1, 1, 1, 0.8f);
+
+        // setas
+        for (int p = P_CIMA; p <= P_PULO; p++) {
+            Ret r = rBotao(t, p);
+            bool press = segurando(t, p);
+            quad(r.x, r.y, r.w, r.h, 0.55f, 0.55f, 0.55f, press ? 0.75f : 0.45f);
+            moldura(r, 1, 0.8f, 0.8f, 0.8f, 0.55f);
+            float cx = r.x + r.w / 2, cy = r.y + r.h / 2, q = r.w * 0.28f;
+            float k = 0.12f;
+            if (p == P_CIMA) triangulo(cx, cy - q, cx - q, cy + q, cx + q, cy + q, k, k, k, 0.85f);
+            if (p == P_BAIXO) triangulo(cx, cy + q, cx - q, cy - q, cx + q, cy - q, k, k, k, 0.85f);
+            if (p == P_ESQ) triangulo(cx - q, cy, cx + q, cy - q, cx + q, cy + q, k, k, k, 0.85f);
+            if (p == P_DIR) triangulo(cx + q, cy, cx - q, cy - q, cx - q, cy + q, k, k, k, 0.85f);
+            if (p == P_PULO) {
+                float s = q * 0.6f;
+                triangulo(cx, cy - s, cx - s, cy, cx + s, cy, k, k, k, 0.85f);
+                triangulo(cx, cy + s, cx - s, cy, cx + s, cy, k, k, k, 0.85f);
+            }
+        }
+        // pausa
+        {
+            Ret r = rBotao(t, P_PAUSA);
+            quad(r.x, r.y, r.w, r.h, 0.55f, 0.55f, 0.55f, 0.45f);
+            moldura(r, 1, 0.8f, 0.8f, 0.8f, 0.55f);
+            quad(r.x + r.w * 0.3f, r.y + r.h * 0.25f, r.w * 0.14f, r.h * 0.5f, 0.9f, 0.9f, 0.9f, 0.9f);
+            quad(r.x + r.w * 0.56f, r.y + r.h * 0.25f, r.w * 0.14f, r.h * 0.5f, 0.9f, 0.9f, 0.9f, 0.9f);
+        }
+        // barra de blocos
+        for (int i = 0; i < 6; i++) {
+            Ret r = rSlot(t, i);
+            quad(r.x, r.y, r.w, r.h, 0.05f, 0.05f, 0.05f, 0.6f);
+            moldura(r, 1, 0.45f, 0.45f, 0.45f, 0.9f);
+            if (i < 5) iconeBloco(t, barra[i], r, r.w * 0.17f);
+            else {
+                float d = r.w * 0.12f, cy = r.y + r.h / 2 - d / 2;
+                for (int j = 0; j < 3; j++) quad(r.x + r.w * 0.2f + j * r.w * 0.26f, cy, d, d, 0.9f, 0.9f, 0.9f, 1);
+            }
+        }
+        Ret s = rSlot(t, sel);
+        moldura(s, 2, 1, 1, 1, 1);
+    } else {
+        quad(0, 0, W, H, 0, 0, 0, 0.6f);
+        Ret p = rPainel(t);
+        quad(p.x, p.y, p.w, p.h, 0.2f, 0.2f, 0.2f, 0.96f);
+        moldura(p, 2, 0.6f, 0.6f, 0.6f, 1);
+        for (int i = 0; i < NINV; i++) {
+            Ret r = rInvItem(t, i);
+            quad(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0.1f, 0.1f, 0.1f, 0.8f);
+            iconeBloco(t, INV[i], r, r.w * 0.2f);
+            if (INV[i] == barra[sel]) moldura(r, 2, 1, 1, 1, 1);
+        }
+        Ret f = rFechar(t);
+        quad(f.x, f.y, f.w, f.h, 0.75f, 0.2f, 0.2f, 0.9f);
+        float cx = f.x + f.w / 2, cy = f.y + f.h / 2, q = f.w * 0.25f;
+        float v[8] = { cx - q, cy - q, cx + q, cy + q, cx + q, cy - q, cx - q, cy + q };
+        linhas(v, 4, 1);
     }
 
-    // botoes
-    for (int b = 0; b < 4; b++) {
-        float x, y, s;
-        retBotao(t, b, &x, &y, &s);
-        bool press = segurando(t, 3 + b);
-        float al = press ? 0.85f : 0.5f;
-        float cx = x + s / 2, cy = y + s / 2, q = s * 0.25f;
-        if (b == 0) {
-            quad(x, y, s, s, 0.2f, 0.7f, 0.3f, al);
-            float v[6] = { cx, cy - q, cx - q, cy + q, cx + q, cy + q };
-            desenhaV(GL_TRIANGLES, v, 3, 1, 1, 1, 0.95f);
-        } else if (b == 1) {
-            quad(x, y, s, s, 0.8f, 0.2f, 0.2f, al);
-            float v[8] = { cx - q, cy - q, cx + q, cy + q, cx + q, cy - q, cx - q, cy + q };
-            linhas(v, 4, 0.95f);
-        } else if (b == 2) {
-            quad(x, y, s, s, 0.2f, 0.4f, 0.85f, al);
-            float v[8] = { cx - q, cy, cx + q, cy, cx, cy - q, cx, cy + q };
-            linhas(v, 4, 0.95f);
-        } else {
-            quad(x - 2, y - 2, s + 4, s + 4, 1, 1, 1, 0.8f);
-            int tile = textura(TIPOS[tipo], 4, false);
-            float u0 = (float)tile / TILES, u1 = u0 + 1.0f / TILES;
-            float v[8] = { x, y, x + s, y, x, y + s, x + s, y + s };
-            float uv[8] = { u0, 0, u1, 0, u0, 1, u1, 1 };
-            glEnable(GL_TEXTURE_2D);
-            glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-            glBindTexture(GL_TEXTURE_2D, t->atlas);
-            glColor4f(1, 1, 1, 1);
-            glVertexPointer(2, GL_FLOAT, 0, v);
-            glTexCoordPointer(2, GL_FLOAT, 0, uv);
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-            glDisableClientState(GL_TEXTURE_COORD_ARRAY);
-            glDisable(GL_TEXTURE_2D);
-        }
+    if (t->pausado) {
+        quad(0, 0, W, H, 0, 0, 0, 0.55f);
+        float q = 0.1f * H;
+        triangulo(W / 2 - q * 0.7f, H / 2 - q, W / 2 - q * 0.7f, H / 2 + q, W / 2 + q, H / 2, 1, 1, 1, 0.9f);
     }
 
     glPopMatrix();
@@ -608,7 +750,7 @@ static void desenhar(Tela* t) {
 
     // contorno do bloco mirado
     Alvo a = mirar();
-    if (a.ok) {
+    if (a.ok && !t->inventario) {
         float e = 0.003f, x0 = a.x - e, y0 = a.y - e, z0 = a.z - e;
         float x1 = a.x + 1 + e, y1 = a.y + 1 + e, z1 = a.z + 1 + e;
         float v[72] = {
@@ -640,14 +782,14 @@ void android_main(android_app* app) {
     app_dummy();
     static Tela t;
     t.display = EGL_NO_DISPLAY; t.surface = EGL_NO_SURFACE; t.context = EGL_NO_CONTEXT;
-    t.atlas = 0; t.largura = t.altura = 1; t.quadros = t.fps = 0; t.inicio = 0;
+    t.atlas = t.hud = 0; t.largura = t.altura = 1; t.quadros = t.fps = 0; t.inicio = 0;
+    t.pausado = t.inventario = false;
     for (int i = 0; i < 10; i++) t.dedos[i].ativo = false;
     app->userData = &t;
     app->onAppCmd = comando;
     app->onInputEvent = entrada;
 
     double ultimo = agora();
-    float tempoAcao = 0;
     for (;;) {
         int eventos;
         android_poll_source* fonte;
@@ -664,30 +806,26 @@ void android_main(android_app* app) {
         if (dt > 0.05f) dt = 0.05f;
         if (dt < 0.0005f) dt = 0.0005f;
 
-        // joystick
-        float jx = 0, jy = 0;
-        for (int i = 0; i < 10; i++) {
-            const Dedo& d = t.dedos[i];
-            if (!d.ativo || d.papel != 1) continue;
-            float R = 0.2f * t.altura;
-            jx = (d.x - d.x0) / R;
-            jy = -(d.y - d.y0) / R;
-            float len = sqrtf(jx * jx + jy * jy);
-            if (len > 1) { jx /= len; jy /= len; len = 1; }
-            if (len < 0.15f) jx = jy = 0;
-        }
-        fisica(dt, jx, jy, segurando(&t, 3));
+        if (!t.pausado && !t.inventario) {
+            float jx = 0, jy = 0;
+            if (segurando(&t, P_CIMA)) jy += 1;
+            if (segurando(&t, P_BAIXO)) jy -= 1;
+            if (segurando(&t, P_DIR)) jx += 1;
+            if (segurando(&t, P_ESQ)) jx -= 1;
+            if (jx != 0 && jy != 0) { jx *= 0.707f; jy *= 0.707f; }
+            fisica(dt, jx, jy, segurando(&t, P_PULO));
 
-        // quebrar / colocar: age ao tocar e repete enquanto segura
-        bool q = segurando(&t, 4), c = segurando(&t, 5);
-        if (q || c) {
-            tempoAcao -= dt;
-            if (tempoAcao <= 0) {
-                if (q) quebrar(); else colocar();
-                tempoAcao = 0.3f;
+            // segurar o dedo parado na tela = quebrar bloco (repete enquanto segura)
+            for (int i = 0; i < 10; i++) {
+                Dedo& d = t.dedos[i];
+                if (!d.ativo || d.papel != P_OLHAR || d.mov >= 12) continue;
+                if (n - d.t0 > 0.4 && n - d.ultimoAcao > 0.3) {
+                    quebrar();
+                    d.quebrou = true;
+                    d.ultimoAcao = n;
+                }
             }
-        } else tempoAcao = 0;
-
+        }
         desenhar(&t);
     }
 }
