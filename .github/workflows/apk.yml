@@ -1,0 +1,27 @@
+name: Gerar APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Baixar NDK r16b
+        run: |
+          curl -fsSLo ndk.zip https://dl.google.com/android/repository/android-ndk-r16b-linux-x86_64.zip
+          unzip -q ndk.zip -d "$HOME"
+      - name: Compilar e assinar
+        run: |
+          "$HOME/android-ndk-r16b/ndk-build" NDK_PROJECT_PATH=.
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          JAR=$(ls $ANDROID_HOME/platforms/*/android.jar | sort -V | tail -1)
+          mkdir -p out/lib/armeabi
+          cp libs/armeabi/libmain.so out/lib/armeabi/
+          $BT/aapt package -f -M AndroidManifest.xml -I $JAR -F out/base.apk
+          (cd out && $BT/aapt add base.apk lib/armeabi/libmain.so)
+          $BT/zipalign -f 4 out/base.apk out/alinhado.apk
+          keytool -genkeypair -keystore debug.jks -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Debug
+          $BT/apksigner sign --ks debug.jks --ks-pass pass:android --out PocketCraft.apk out/alinhado.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketCraft
+          path: PocketCraft.apk
