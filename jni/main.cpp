@@ -1,12 +1,14 @@
-// Etapa 4: terreno 32x32. Cada quadradinho branco no canto = 5 quadros por segundo.
+// Etapa 5: mundo criado pelo gerador do projeto de PSP. Cada quadradinho = 5 quadros por segundo.
 #include <EGL/egl.h>
 #include <GLES/gl.h>
 #include <android_native_app_glue.h>
 #include <stdlib.h>
 #include <time.h>
+#include "mundo.h"
+#include "world/level/levelgen/mcpegen.h"
 
-#define TAM 32
-#define MAX_VERTICES 40000
+#define MAX_VERTICES 200000
+#define Y_MIN 52      // nao desenha o que fica muito abaixo do mar
 
 struct Vertice {
     float x, y, z, u, v;
@@ -15,7 +17,8 @@ struct Vertice {
 
 static Vertice malha[MAX_VERTICES];
 static int total = 0;
-static int altura_[TAM][TAM];
+static World mundo;
+static bool pronto = false;
 
 struct Tela {
     EGLDisplay display;
@@ -28,28 +31,50 @@ struct Tela {
     float dedoX, dedoY;       // ultima posicao do dedo
 };
 
-// Gera as alturas com ruido suave
-static void gerarAlturas() {
-    float g[TAM / 8 + 1][TAM / 8 + 1];
-    for (int i = 0; i <= TAM / 8; i++)
-        for (int j = 0; j <= TAM / 8; j++) g[i][j] = (rand() % 1000) / 1000.0f;
-    for (int x = 0; x < TAM; x++)
-        for (int z = 0; z < TAM; z++) {
-            int i = x / 8, j = z / 8;
-            float fx = (x % 8) / 8.0f, fz = (z % 8) / 8.0f;
-            fx = fx * fx * (3 - 2 * fx);
-            fz = fz * fz * (3 - 2 * fz);
-            float a = g[i][j] + (g[i + 1][j] - g[i][j]) * fx;
-            float b = g[i][j + 1] + (g[i + 1][j + 1] - g[i][j + 1]) * fx;
-            altura_[x][z] = 1 + (int)((a + (b - a) * fz) * 7);
-        }
+//=== MUNDO
+static void gerarMundo(long semente) {
+    worldGenInit(semente, 0);
+    for (int x = 0; x < CHUNKS; x++)
+        for (int z = 0; z < CHUNKS; z++) chunkGenerateTerrain(&mundo, x, z);
+    for (int x = 0; x < CHUNKS; x++)
+        for (int z = 0; z < CHUNKS; z++)
+            for (int fase = 0; !chunkPostProcessPhase(&mundo, x, z, fase); fase++) {}
+    worldGenFree();
 }
 
-static int alturaEm(int x, int z) {
-    return (x < 0 || z < 0 || x >= TAM || z >= TAM) ? 0 : altura_[x][z];
+// Blocos que nao sao desenhados como cubo nesta etapa
+static bool vazio(unsigned char id) {
+    return id == BLOCK_AIR || id == BLOCK_FLOWER || id == BLOCK_ROSE || id == BLOCK_TALLGRASS ||
+           id == BLOCK_MUSHROOM_BROWN || id == BLOCK_MUSHROOM_RED || id == BLOCK_REEDS ||
+           id == BLOCK_TOPSNOW;
 }
 
-// face: 0 frente, 1 direita, 2 tras, 3 esquerda, 4 topo.  tile: 0 grama, 1 lado, 2 terra
+#define TILES 16
+enum { T_GRAMA, T_LADO, T_TERRA, T_PEDRA, T_AREIA, T_AGUA, T_TRONCO, T_FOLHA,
+       T_CASCALHO, T_NEVE, T_GELO, T_ROCHA, T_MINERIO, T_CACTO, T_ARENITO, T_LAVA };
+
+static int textura(unsigned char id, int face, bool nevado) {
+    if (nevado && face == 4) return T_NEVE;
+    switch (id) {
+        case BLOCK_GRASS: return face == 4 ? T_GRAMA : T_LADO;
+        case BLOCK_DIRT: return T_TERRA;
+        case BLOCK_SAND: return T_AREIA;
+        case BLOCK_SANDSTONE: return T_ARENITO;
+        case BLOCK_WATER: case BLOCK_CALM_WATER: return T_AGUA;
+        case BLOCK_LAVA: case BLOCK_CALM_LAVA: return T_LAVA;
+        case BLOCK_LOG: return T_TRONCO;
+        case BLOCK_LEAVES: return T_FOLHA;
+        case BLOCK_GRAVEL: case BLOCK_CLAY: return T_CASCALHO;
+        case BLOCK_ICE: return T_GELO;
+        case BLOCK_BEDROCK: return T_ROCHA;
+        case BLOCK_CACTUS: case BLOCK_PUMPKIN: return T_CACTO;
+        case BLOCK_ORE_COAL: case BLOCK_ORE_IRON: case BLOCK_ORE_GOLD: case BLOCK_ORE_DIAMOND:
+        case BLOCK_ORE_REDSTONE: case BLOCK_ORE_LAPIS: return T_MINERIO;
+        default: return T_PEDRA;
+    }
+}
+
+// face: 0 frente, 1 direita, 2 tras, 3 esquerda, 4 topo
 static void addFace(int face, int tile, float x, float y, float z) {
     static const float c[5][4][3] = {
         { {0,0,1}, {1,0,1}, {0,1,1}, {1,1,1} },
@@ -64,10 +89,10 @@ static void addFace(int face, int tile, float x, float y, float z) {
     for (int i = 0; i < 6; i++) {
         int k = ordem[i];
         Vertice* p = &malha[total++];
-        p->x = x + c[face][k][0] - TAM / 2;
-        p->y = y + c[face][k][1] - 4;
-        p->z = z + c[face][k][2] - TAM / 2;
-        p->u = (tile + uv[k][0]) * 0.25f;
+        p->x = x + c[face][k][0] - WORLD_W / 2;
+        p->y = y + c[face][k][1] - 66;
+        p->z = z + c[face][k][2] - WORLD_D / 2;
+        p->u = (tile + 0.01f + uv[k][0] * 0.98f) / TILES;
         p->v = uv[k][1];
         p->cor[0] = p->cor[1] = p->cor[2] = luz[face];
         p->cor[3] = 255;
@@ -76,39 +101,51 @@ static void addFace(int face, int tile, float x, float y, float z) {
 
 // Monta a malha uma vez so, apenas com as faces visiveis
 static void montarTerreno() {
-    static const int dx[4] = { 0, 1, 0, -1 };
-    static const int dz[4] = { 1, 0, -1, 0 };
-    gerarAlturas();
+    static const int dx[5] = { 0, 1, 0, -1, 0 };
+    static const int dy[5] = { 0, 0, 0, 0, 1 };
+    static const int dz[5] = { 1, 0, -1, 0, 0 };
     total = 0;
-    for (int x = 0; x < TAM; x++)
-        for (int z = 0; z < TAM; z++) {
-            int h = altura_[x][z];
-            addFace(4, 0, x, h - 1, z);
-            for (int f = 0; f < 4; f++)
-                for (int y = alturaEm(x + dx[f], z + dz[f]); y < h; y++)
-                    addFace(f, y == h - 1 ? 1 : 2, x, y, z);
-        }
+    for (int x = 0; x < WORLD_W; x++)
+        for (int z = 0; z < WORLD_D; z++)
+            for (int y = Y_MIN; y < WORLD_H; y++) {
+                unsigned char id = worldBlock(&mundo, x, y, z);
+                if (vazio(id)) continue;
+                bool nevado = worldBlock(&mundo, x, y + 1, z) == BLOCK_TOPSNOW;
+                for (int f = 0; f < 5; f++)
+                    if (vazio(worldBlock(&mundo, x + dx[f], y + dy[f], z + dz[f])))
+                        addFace(f, textura(id, f, nevado), x, y, z);
+            }
 }
+//=== FIM
 
-// Atlas 64x16: grama, lado e terra lado a lado numa textura so
+// Texturas simples feitas por codigo, todas numa imagem 256x16
 static GLuint criarAtlas() {
-    static unsigned char p[16 * 64 * 3];
+    static const unsigned char cor[TILES][3] = {
+        {95,159,53}, {134,96,67}, {134,96,67}, {128,128,128}, {219,207,142}, {48,90,200},
+        {104,82,50}, {52,112,36}, {136,126,126}, {240,245,250}, {150,185,240}, {70,70,70},
+        {110,110,110}, {20,130,40}, {216,200,140}, {220,100,20} };
+    static unsigned char p[16 * 256 * 3];
     for (int y = 0; y < 16; y++)
-        for (int x = 0; x < 48; x++) {
+        for (int x = 0; x < 256; x++) {
             int tipo = x / 16;
-            bool grama = tipo == 0 || (tipo == 1 && y < 3 + (x * 7) % 3);
-            int v = rand() % 36 - 18;
-            unsigned char* c = &p[(y * 64 + x) * 3];
-            c[0] = (grama ? 95 : 134) + v;
-            c[1] = (grama ? 159 : 96) + v;
-            c[2] = (grama ? 53 : 67) + v;
+            const unsigned char* base = cor[tipo];
+            if (tipo == T_LADO && y < 3 + (x * 7) % 3) base = cor[T_GRAMA];
+            int v = rand() % 30 - 15;
+            if (tipo == T_TRONCO && x % 4 == 0) v -= 25;
+            if (tipo == T_MINERIO && rand() % 6 == 0) v = -70;
+            if (base[0] > 230) v = v / 3 - 5;
+            unsigned char* c = &p[(y * 256 + x) * 3];
+            for (int i = 0; i < 3; i++) {
+                int n = base[i] + v;
+                c[i] = n < 0 ? 0 : n > 255 ? 255 : n;
+            }
         }
     GLuint id;
     glGenTextures(1, &id);
     glBindTexture(GL_TEXTURE_2D, id);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 64, 16, 0, GL_RGB, GL_UNSIGNED_BYTE, p);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 256, 16, 0, GL_RGB, GL_UNSIGNED_BYTE, p);
     return id;
 }
 
@@ -139,14 +176,22 @@ static void iniciar(android_app* app, Tela* t) {
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     float a = (float)largura / altura;
-    glFrustumf(-0.5f * a, 0.5f * a, -0.5f, 0.5f, 1.0f, 100.0f);
+    glFrustumf(-a, a, -1.0f, 1.0f, 2.0f, 200.0f);
     glMatrixMode(GL_MODELVIEW);
 
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_TEXTURE_2D);
     glEnable(GL_CULL_FACE);
     t->atlas = criarAtlas();
-    montarTerreno();
+    if (!pronto) {
+        // tela cinza enquanto o mundo e criado
+        glClearColor(0.3f, 0.3f, 0.3f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        eglSwapBuffers(t->display, t->surface);
+        gerarMundo((long)time(0));
+        montarTerreno();
+        pronto = true;
+    }
     t->quadros = 0;
     t->inicio = agora();
 }
@@ -155,7 +200,7 @@ static void desenhar(Tela* t) {
     glClearColor(0.5f, 0.7f, 1.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glLoadIdentity();
-    glTranslatef(0, 0, -30.0f);
+    glTranslatef(0, 0, -55.0f);
     glRotatef(t->inclinacao, 1, 0, 0);
     glRotatef(t->giro, 0, 1, 0);
 
