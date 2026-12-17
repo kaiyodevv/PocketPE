@@ -1,10 +1,12 @@
-// Etapa 7: controles no estilo do Minecraft PE (setas, barra de blocos, menu de blocos).
+// Etapa 8: o mundo e salvo sozinho e volta como voce deixou.
+// Controles no estilo do Minecraft PE (setas, barra de blocos, menu de blocos).
 // Setas: andar. Botao do meio: pular. Arraste na tela: olhar.
 // Toque rapido: colocar bloco. Segurar: quebrar bloco.
 #include <EGL/egl.h>
 #include <GLES/gl.h>
 #include <android_native_app_glue.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <time.h>
 #include <math.h>
 #include <vector>
@@ -141,7 +143,10 @@ static void construirTudo() {
 }
 
 // Depois de mudar um bloco, refaz o pedaco dele (e o vizinho, se estiver na borda)
+static bool sujo = false;   // ha alteracoes ainda nao salvas
+
 static void editado(int x, int z) {
+    sujo = true;
     int cx = x >> 4, cz = z >> 4;
     construirChunk(cx, cz);
     if ((x & 15) == 0 && cx > 0) construirChunk(cx - 1, cz);
@@ -286,6 +291,67 @@ static void colocar() {
     mundo.blocos[a.ax][a.az][a.ay] = barra[sel];
     editado(a.ax, a.az);
 }
+
+// --- salvar e carregar (arquivo pequeno: os blocos sao comprimidos em sequencias repetidas)
+static char caminhoSave[600] = "";
+
+static bool salvarMundo(const char* caminho) {
+    if (!caminho[0]) return false;
+    char tmp[620];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", caminho);
+    FILE* f = fopen(tmp, "wb");
+    if (!f) return false;
+    float fl[5] = { pos[0], pos[1], pos[2], yaw, pitch };
+    int s32 = sel;
+    bool ok = fwrite("PCW1", 1, 4, f) == 4 && fwrite(fl, sizeof(fl), 1, f) == 1 &&
+              fwrite(&s32, sizeof(s32), 1, f) == 1 && fwrite(barra, 1, 5, f) == 5;
+    const unsigned char* d = &mundo.blocos[0][0][0];
+    const size_t n = sizeof(mundo.blocos);
+    size_t i = 0;
+    while (ok && i < n) {
+        size_t j = i + 1;
+        while (j < n && d[j] == d[i] && j - i < 65535) j++;
+        unsigned char r[3] = { d[i], (unsigned char)((j - i) & 255), (unsigned char)((j - i) >> 8) };
+        ok = fwrite(r, 1, 3, f) == 3;
+        i = j;
+    }
+    ok = (fclose(f) == 0) && ok;
+    if (ok) ok = rename(tmp, caminho) == 0;
+    else remove(tmp);
+    if (ok) sujo = false;
+    return ok;
+}
+
+static bool carregarMundo(const char* caminho) {
+    if (!caminho[0]) return false;
+    FILE* f = fopen(caminho, "rb");
+    if (!f) return false;
+    char mag[4];
+    float fl[5];
+    int s32;
+    unsigned char b[5];
+    bool ok = fread(mag, 1, 4, f) == 4 && memcmp(mag, "PCW1", 4) == 0 &&
+              fread(fl, sizeof(fl), 1, f) == 1 && fread(&s32, sizeof(s32), 1, f) == 1 &&
+              fread(b, 1, 5, f) == 5;
+    unsigned char* d = &mundo.blocos[0][0][0];
+    const size_t n = sizeof(mundo.blocos);
+    size_t i = 0;
+    while (ok && i < n) {
+        unsigned char r[3];
+        if (fread(r, 1, 3, f) != 3) { ok = false; break; }
+        size_t c = r[1] | (r[2] << 8);
+        if (c == 0 || i + c > n) { ok = false; break; }
+        memset(d + i, r[0], c);
+        i += c;
+    }
+    fclose(f);
+    if (!ok || s32 < 0 || s32 > 4) return false;
+    pos[0] = fl[0]; pos[1] = fl[1]; pos[2] = fl[2]; yaw = fl[3]; pitch = fl[4];
+    sel = s32;
+    memcpy(barra, b, 5);
+    vy = 0; noChao = false; sujo = false;
+    return true;
+}
 //=== FIM LOGICA
 
 
@@ -414,9 +480,12 @@ static void iniciar(android_app* app, Tela* t) {
         glClearColor(0.3f, 0.3f, 0.3f, 1.0f);   // tela cinza enquanto o mundo e criado
         glClear(GL_COLOR_BUFFER_BIT);
         eglSwapBuffers(t->display, t->surface);
-        gerarMundo((long)time(0));
+        if (!carregarMundo(caminhoSave)) {
+            memset(&mundo, 0, sizeof(mundo));
+            gerarMundo((long)time(0));
+            nascer();
+        }
         construirTudo();
-        nascer();
         pronto = true;
     }
     t->quadros = 0;
@@ -497,7 +566,8 @@ static bool segurando(const Tela* t, int papel) {
 static void comando(android_app* app, int32_t cmd) {
     Tela* t = (Tela*)app->userData;
     if (cmd == APP_CMD_INIT_WINDOW && app->window) iniciar(app, t);
-    if (cmd == APP_CMD_TERM_WINDOW) encerrar(t);
+    if (cmd == APP_CMD_PAUSE && pronto) salvarMundo(caminhoSave);
+    if (cmd == APP_CMD_TERM_WINDOW) { if (pronto) salvarMundo(caminhoSave); encerrar(t); }
 }
 
 static int32_t entrada(android_app* app, AInputEvent* ev) {
@@ -519,7 +589,7 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
         d.papel = papelPara(t, x, y, &d.extra);
         if (d.papel == P_SLOT) sel = d.extra;
         else if (d.papel == P_MAIS) t->inventario = true;
-        else if (d.papel == P_PAUSA) t->pausado = true;
+        else if (d.papel == P_PAUSA) { t->pausado = true; salvarMundo(caminhoSave); }
         else if (d.papel == P_INV) { barra[sel] = INV[d.extra]; t->inventario = false; }
         else if (d.papel == P_FECHAR) t->inventario = false;
     } else if (acao == AMOTION_EVENT_ACTION_MOVE) {
@@ -785,11 +855,13 @@ void android_main(android_app* app) {
     t.atlas = t.hud = 0; t.largura = t.altura = 1; t.quadros = t.fps = 0; t.inicio = 0;
     t.pausado = t.inventario = false;
     for (int i = 0; i < 10; i++) t.dedos[i].ativo = false;
+    if (app->activity && app->activity->internalDataPath)
+        snprintf(caminhoSave, sizeof(caminhoSave), "%s/mundo.dat", app->activity->internalDataPath);
     app->userData = &t;
     app->onAppCmd = comando;
     app->onInputEvent = entrada;
 
-    double ultimo = agora();
+    double ultimo = agora(), ultimoSave = ultimo;
     for (;;) {
         int eventos;
         android_poll_source* fonte;
@@ -805,6 +877,8 @@ void android_main(android_app* app) {
         ultimo = n;
         if (dt > 0.05f) dt = 0.05f;
         if (dt < 0.0005f) dt = 0.0005f;
+
+        if (sujo && n - ultimoSave > 20.0) { salvarMundo(caminhoSave); ultimoSave = n; }
 
         if (!t.pausado && !t.inventario) {
             float jx = 0, jy = 0;
