@@ -1,4 +1,4 @@
-// Etapa 2: bloco de grama girando. Segurar o dedo pausa.
+// Etapa 3: arraste o dedo para girar a camera em volta de um chao de blocos.
 #include <EGL/egl.h>
 #include <GLES/gl.h>
 #include <android_native_app_glue.h>
@@ -9,8 +9,8 @@ struct Tela {
     EGLSurface surface;
     EGLContext context;
     GLuint topo, lado, terra;
-    float angulo;
-    bool tocando;
+    float giro, inclinacao;   // angulos da camera
+    float dedoX, dedoY;       // ultima posicao do dedo
 };
 
 // Cria uma textura 16x16. tipo: 0 = grama, 1 = lado, 2 = terra
@@ -56,7 +56,7 @@ static void iniciar(android_app* app, Tela* t) {
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     float a = (float)largura / altura;
-    glFrustumf(-0.5f * a, 0.5f * a, -0.5f, 0.5f, 1.0f, 10.0f);
+    glFrustumf(-0.5f * a, 0.5f * a, -0.5f, 0.5f, 1.0f, 30.0f);
     glMatrixMode(GL_MODELVIEW);
 
     glEnable(GL_DEPTH_TEST);
@@ -66,7 +66,7 @@ static void iniciar(android_app* app, Tela* t) {
     t->terra = criarTextura(2);
 }
 
-static void desenhar(Tela* t) {
+static void desenharBloco(Tela* t, float x, float y, float z) {
     // 6 faces, 4 cantos cada: frente, direita, tras, esquerda, topo, base
     static const GLfloat v[] = {
         -.5f,-.5f, .5f,   .5f,-.5f, .5f,  -.5f, .5f, .5f,   .5f, .5f, .5f,
@@ -78,15 +78,8 @@ static void desenhar(Tela* t) {
     static const GLfloat uv[] = { 0,1, 1,1, 0,0, 1,0 };
     static const float luz[] = { 0.8f, 0.6f, 0.8f, 0.6f, 1.0f, 0.5f };
 
-    glClearColor(0.5f, 0.7f, 1.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glLoadIdentity();
-    glTranslatef(0, 0, -3.0f);
-    glRotatef(30, 1, 0, 0);
-    glRotatef(t->angulo, 0, 1, 0);
-
-    glEnableClientState(GL_VERTEX_ARRAY);
-    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glPushMatrix();
+    glTranslatef(x, y, z);
     glTexCoordPointer(2, GL_FLOAT, 0, uv);
     for (int f = 0; f < 6; f++) {
         glBindTexture(GL_TEXTURE_2D, f == 4 ? t->topo : f == 5 ? t->terra : t->lado);
@@ -94,6 +87,23 @@ static void desenhar(Tela* t) {
         glVertexPointer(3, GL_FLOAT, 0, v + f * 12);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
+    glPopMatrix();
+}
+
+static void desenhar(Tela* t) {
+    glClearColor(0.5f, 0.7f, 1.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glLoadIdentity();
+    glTranslatef(0, 0, -7.0f);
+    glRotatef(t->inclinacao, 1, 0, 0);
+    glRotatef(t->giro, 0, 1, 0);
+
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    for (int x = -2; x <= 2; x++)
+        for (int z = -2; z <= 2; z++)
+            desenharBloco(t, x, -1, z);   // chao 5x5
+    desenharBloco(t, 0, 0, 0);            // bloco no meio
     eglSwapBuffers(t->display, t->surface);
 }
 
@@ -114,15 +124,25 @@ static void comando(android_app* app, int32_t cmd) {
 
 static int32_t entrada(android_app* app, AInputEvent* ev) {
     if (AInputEvent_getType(ev) != AINPUT_EVENT_TYPE_MOTION) return 0;
+    Tela* t = (Tela*)app->userData;
     int acao = AMotionEvent_getAction(ev) & AMOTION_EVENT_ACTION_MASK;
-    ((Tela*)app->userData)->tocando =
-        acao != AMOTION_EVENT_ACTION_UP && acao != AMOTION_EVENT_ACTION_CANCEL;
+    float x = AMotionEvent_getX(ev, 0);
+    float y = AMotionEvent_getY(ev, 0);
+    if (acao == AMOTION_EVENT_ACTION_MOVE) {
+        t->giro += (x - t->dedoX) * 0.6f;
+        t->inclinacao += (y - t->dedoY) * 0.4f;
+        if (t->inclinacao > 85.0f) t->inclinacao = 85.0f;
+        if (t->inclinacao < 5.0f) t->inclinacao = 5.0f;
+    }
+    t->dedoX = x;
+    t->dedoY = y;
     return 1;
 }
 
 void android_main(android_app* app) {
     app_dummy();
-    Tela t = { EGL_NO_DISPLAY, EGL_NO_SURFACE, EGL_NO_CONTEXT, 0, 0, 0, 0, false };
+    Tela t = { EGL_NO_DISPLAY, EGL_NO_SURFACE, EGL_NO_CONTEXT, 0, 0, 0,
+               30.0f, 30.0f, 0, 0 };
     app->userData = &t;
     app->onAppCmd = comando;
     app->onInputEvent = entrada;
@@ -135,9 +155,6 @@ void android_main(android_app* app) {
             if (fonte) fonte->process(app, fonte);
             if (app->destroyRequested) { encerrar(&t); return; }
         }
-        if (t.display != EGL_NO_DISPLAY) {
-            if (!t.tocando) t.angulo += 1.0f;
-            desenhar(&t);
-        }
+        if (t.display != EGL_NO_DISPLAY) desenhar(&t);
     }
 }
