@@ -2,16 +2,18 @@ name: Gerar APK
 on: [push, workflow_dispatch]
 jobs:
   apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - name: Baixar NDK r16b
+      - name: Baixar NDK r15c
         run: |
-          curl -fsSLo ndk.zip https://dl.google.com/android/repository/android-ndk-r16b-linux-x86_64.zip
+          sudo apt-get update
+          sudo apt-get install -y libncurses5
+          curl -fsSLo ndk.zip https://dl.google.com/android/repository/android-ndk-r15c-linux-x86_64.zip
           unzip -q ndk.zip -d "$HOME"
       - name: Compilar e assinar
         run: |
-          "$HOME/android-ndk-r16b/ndk-build" NDK_PROJECT_PATH=.
+          "$HOME/android-ndk-r15c/ndk-build" NDK_PROJECT_PATH=.
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           JAR=$(ls $ANDROID_HOME/platforms/*/android.jar | sort -V | tail -1)
           mkdir -p out/lib/armeabi
