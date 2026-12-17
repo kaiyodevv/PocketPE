@@ -11,6 +11,14 @@ jobs:
           sudo apt-get install -y libncurses5
           curl -fsSLo ndk.zip https://dl.google.com/android/repository/android-ndk-r15c-linux-x86_64.zip
           unzip -q ndk.zip -d "$HOME"
+      - name: Baixar o codigo do projeto de PSP
+        run: |
+          git clone -q https://github.com/Pencea-Flavius/Minecraft-PE-PSP psp
+          git -C psp checkout -q e73b2d734027f2c0dc5047ac2385ca490768071b
+          mkdir -p shim/world/level/chunk
+          for f in world/level/world.h world/level/chunk/chunk.h world/level/chunk/chunk_cache.h pspkernel.h pspthreadman.h; do
+            echo '#include "mundo.h"' > shim/$f
+          done
       - name: Compilar e assinar
         run: |
           "$HOME/android-ndk-r15c/ndk-build" NDK_PROJECT_PATH=.
