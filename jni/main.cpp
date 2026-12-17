@@ -1,21 +1,46 @@
-// Etapa 1: abre a tela com OpenGL ES 1.1. Verde = funcionando; tocar muda a cor.
+// Etapa 2: bloco de grama girando. Segurar o dedo pausa.
 #include <EGL/egl.h>
 #include <GLES/gl.h>
 #include <android_native_app_glue.h>
+#include <stdlib.h>
 
 struct Tela {
     EGLDisplay display;
     EGLSurface surface;
     EGLContext context;
+    GLuint topo, lado, terra;
+    float angulo;
     bool tocando;
 };
+
+// Cria uma textura 16x16. tipo: 0 = grama, 1 = lado, 2 = terra
+static GLuint criarTextura(int tipo) {
+    static unsigned char p[16 * 16 * 3];
+    for (int y = 0; y < 16; y++) {
+        for (int x = 0; x < 16; x++) {
+            bool grama = tipo == 0 || (tipo == 1 && y < 3 + (x * 7) % 3);
+            int v = rand() % 36 - 18;
+            unsigned char* c = &p[(y * 16 + x) * 3];
+            c[0] = (grama ? 95 : 134) + v;
+            c[1] = (grama ? 159 : 96) + v;
+            c[2] = (grama ? 53 : 67) + v;
+        }
+    }
+    GLuint id;
+    glGenTextures(1, &id);
+    glBindTexture(GL_TEXTURE_2D, id);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 16, 16, 0, GL_RGB, GL_UNSIGNED_BYTE, p);
+    return id;
+}
 
 static void iniciar(android_app* app, Tela* t) {
     const EGLint attrs[] = { EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
         EGL_RED_SIZE, 5, EGL_GREEN_SIZE, 6, EGL_BLUE_SIZE, 5,
         EGL_DEPTH_SIZE, 16, EGL_NONE };
     EGLConfig config;
-    EGLint n, format;
+    EGLint n, format, largura, altura;
     t->display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     eglInitialize(t->display, 0, 0);
     eglChooseConfig(t->display, attrs, &config, 1, &n);
@@ -24,6 +49,52 @@ static void iniciar(android_app* app, Tela* t) {
     t->surface = eglCreateWindowSurface(t->display, config, app->window, 0);
     t->context = eglCreateContext(t->display, config, 0, 0);
     eglMakeCurrent(t->display, t->surface, t->surface, t->context);
+    eglQuerySurface(t->display, t->surface, EGL_WIDTH, &largura);
+    eglQuerySurface(t->display, t->surface, EGL_HEIGHT, &altura);
+
+    glViewport(0, 0, largura, altura);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    float a = (float)largura / altura;
+    glFrustumf(-0.5f * a, 0.5f * a, -0.5f, 0.5f, 1.0f, 10.0f);
+    glMatrixMode(GL_MODELVIEW);
+
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_TEXTURE_2D);
+    t->topo = criarTextura(0);
+    t->lado = criarTextura(1);
+    t->terra = criarTextura(2);
+}
+
+static void desenhar(Tela* t) {
+    // 6 faces, 4 cantos cada: frente, direita, tras, esquerda, topo, base
+    static const GLfloat v[] = {
+        -.5f,-.5f, .5f,   .5f,-.5f, .5f,  -.5f, .5f, .5f,   .5f, .5f, .5f,
+         .5f,-.5f, .5f,   .5f,-.5f,-.5f,   .5f, .5f, .5f,   .5f, .5f,-.5f,
+         .5f,-.5f,-.5f,  -.5f,-.5f,-.5f,   .5f, .5f,-.5f,  -.5f, .5f,-.5f,
+        -.5f,-.5f,-.5f,  -.5f,-.5f, .5f,  -.5f, .5f,-.5f,  -.5f, .5f, .5f,
+        -.5f, .5f, .5f,   .5f, .5f, .5f,  -.5f, .5f,-.5f,   .5f, .5f,-.5f,
+        -.5f,-.5f,-.5f,   .5f,-.5f,-.5f,  -.5f,-.5f, .5f,   .5f,-.5f, .5f };
+    static const GLfloat uv[] = { 0,1, 1,1, 0,0, 1,0 };
+    static const float luz[] = { 0.8f, 0.6f, 0.8f, 0.6f, 1.0f, 0.5f };
+
+    glClearColor(0.5f, 0.7f, 1.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glLoadIdentity();
+    glTranslatef(0, 0, -3.0f);
+    glRotatef(30, 1, 0, 0);
+    glRotatef(t->angulo, 0, 1, 0);
+
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glTexCoordPointer(2, GL_FLOAT, 0, uv);
+    for (int f = 0; f < 6; f++) {
+        glBindTexture(GL_TEXTURE_2D, f == 4 ? t->topo : f == 5 ? t->terra : t->lado);
+        glColor4f(luz[f], luz[f], luz[f], 1.0f);
+        glVertexPointer(3, GL_FLOAT, 0, v + f * 12);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    eglSwapBuffers(t->display, t->surface);
 }
 
 static void encerrar(Tela* t) {
@@ -51,7 +122,7 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
 
 void android_main(android_app* app) {
     app_dummy();
-    Tela t = { EGL_NO_DISPLAY, EGL_NO_SURFACE, EGL_NO_CONTEXT, false };
+    Tela t = { EGL_NO_DISPLAY, EGL_NO_SURFACE, EGL_NO_CONTEXT, 0, 0, 0, 0, false };
     app->userData = &t;
     app->onAppCmd = comando;
     app->onInputEvent = entrada;
@@ -65,10 +136,8 @@ void android_main(android_app* app) {
             if (app->destroyRequested) { encerrar(&t); return; }
         }
         if (t.display != EGL_NO_DISPLAY) {
-            if (t.tocando) glClearColor(0.5f, 0.3f, 0.1f, 1.0f);
-            else           glClearColor(0.2f, 0.7f, 0.2f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT);
-            eglSwapBuffers(t.display, t.surface);
+            if (!t.tocando) t.angulo += 1.0f;
+            desenhar(&t);
         }
     }
 }
