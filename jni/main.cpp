@@ -1,10 +1,14 @@
-// Etapa 8: o mundo e salvo sozinho e volta como voce deixou.
+// Etapa 9: menus no estilo do Minecraft PE (versao PSP): titulo, mundos, criar mundo, opcoes e pausa.
 // Controles no estilo do Minecraft PE (setas, barra de blocos, menu de blocos).
 // Setas: andar. Botao do meio: pular. Arraste na tela: olhar.
 // Toque rapido: colocar bloco. Segurar: quebrar bloco.
 #include <EGL/egl.h>
 #include <GLES/gl.h>
 #include <android_native_app_glue.h>
+#include <android/asset_manager.h>
+#include <android/input.h>
+#include <android/keycodes.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <time.h>
@@ -12,6 +16,7 @@
 #include <vector>
 #include "mundo.h"
 #include "world/level/levelgen/mcpegen.h"
+#include "menus.h"
 
 #define TILES 16
 #define PI 3.14159265f
@@ -294,6 +299,8 @@ static void colocar() {
 
 // --- salvar e carregar (arquivo pequeno: os blocos sao comprimidos em sequencias repetidas)
 static char caminhoSave[600] = "";
+static int modoAtual = 0;          // 0 sobrevivencia, 1 criativo
+static float g_alfa = 1.0f;        // opacidade da interface
 
 static bool salvarMundo(const char* caminho) {
     if (!caminho[0]) return false;
@@ -476,18 +483,11 @@ static void iniciar(android_app* app, Tela* t) {
     t->atlas = criarAtlas();
     t->hud = criarHud();
 
-    if (!pronto) {
-        glClearColor(0.3f, 0.3f, 0.3f, 1.0f);   // tela cinza enquanto o mundo e criado
-        glClear(GL_COLOR_BUFFER_BIT);
-        eglSwapBuffers(t->display, t->surface);
-        if (!carregarMundo(caminhoSave)) {
-            memset(&mundo, 0, sizeof(mundo));
-            gerarMundo((long)time(0));
-            nascer();
-        }
-        construirTudo();
-        pronto = true;
-    }
+    uiTela((float)largura, (float)altura);
+    uiRecursos();
+    glClearColor(0.3f, 0.3f, 0.3f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    eglSwapBuffers(t->display, t->surface);
     t->quadros = 0;
     t->inicio = agora();
 }
@@ -566,13 +566,55 @@ static bool segurando(const Tela* t, int papel) {
 static void comando(android_app* app, int32_t cmd) {
     Tela* t = (Tela*)app->userData;
     if (cmd == APP_CMD_INIT_WINDOW && app->window) iniciar(app, t);
-    if (cmd == APP_CMD_PAUSE && pronto) salvarMundo(caminhoSave);
+    if (cmd == APP_CMD_PAUSE && pronto) { salvarMundo(caminhoSave); if (U.scr == SC_GAME) U.scr = SC_PAUSE; }
     if (cmd == APP_CMD_TERM_WINDOW) { if (pronto) salvarMundo(caminhoSave); encerrar(t); }
 }
 
+static void soltaDedos(Tela* t) { for (int i = 0; i < 10; i++) t->dedos[i].ativo = false; t->inventario = false; }
+
+static int32_t teclaAndroid(android_app* app, AInputEvent* ev) {
+    Tela* t = (Tela*)app->userData;
+    int code = AKeyEvent_getKeyCode(ev), act = AKeyEvent_getAction(ev);
+    if (code == AKEYCODE_BACK) {
+        if (act != AKEY_EVENT_ACTION_UP) return 1;
+        if (U.scr == SC_GAME) {
+            if (t->inventario) t->inventario = false;
+            else { U.scr = SC_PAUSE; salvarMundo(caminhoSave); soltaDedos(t); }
+            return 1;
+        }
+        return uiVoltar() ? 1 : 0;
+    }
+    if (act != AKEY_EVENT_ACTION_DOWN || U.scr != SC_CREATE) return 0;
+    int meta = AKeyEvent_getMetaState(ev);
+    char c = 0;
+    if (code >= AKEYCODE_A && code <= AKEYCODE_Z) {
+        c = 'a' + (code - AKEYCODE_A);
+        size_t n = strlen(U.cFoco == 2 ? U.cSemente : U.cNome);
+        const char* b = U.cFoco == 2 ? U.cSemente : U.cNome;
+        if ((meta & AMETA_SHIFT_ON) || n == 0 || b[n - 1] == ' ') c = c - 'a' + 'A';
+    }
+    else if (code >= AKEYCODE_0 && code <= AKEYCODE_9) c = '0' + (code - AKEYCODE_0);
+    else if (code == AKEYCODE_SPACE) c = ' ';
+    else if (code == AKEYCODE_MINUS) c = '-';
+    else if (code == AKEYCODE_DEL) c = 8;
+    else if (code == AKEYCODE_ENTER) { U.cFoco = 0; if (HK.teclado) HK.teclado(false); return 1; }
+    else return 0;
+    uiTecla(c);
+    return 1;
+}
+
 static int32_t entrada(android_app* app, AInputEvent* ev) {
+    if (AInputEvent_getType(ev) == AINPUT_EVENT_TYPE_KEY) return teclaAndroid(app, ev);
     if (AInputEvent_getType(ev) != AINPUT_EVENT_TYPE_MOTION) return 0;
     Tela* t = (Tela*)app->userData;
+    if (U.scr != SC_GAME) {   // menus
+        int ac = AMotionEvent_getAction(ev) & AMOTION_EVENT_ACTION_MASK;
+        if (ac == AMOTION_EVENT_ACTION_DOWN) uiToque(0, AMotionEvent_getX(ev, 0), AMotionEvent_getY(ev, 0));
+        else if (ac == AMOTION_EVENT_ACTION_MOVE) uiToque(1, AMotionEvent_getX(ev, 0), AMotionEvent_getY(ev, 0));
+        else if (ac == AMOTION_EVENT_ACTION_UP) uiToque(2, AMotionEvent_getX(ev, 0), AMotionEvent_getY(ev, 0));
+        else if (ac == AMOTION_EVENT_ACTION_CANCEL) U.down = false;
+        return 1;
+    }
     int32_t acaoCompleta = AMotionEvent_getAction(ev);
     int acao = acaoCompleta & AMOTION_EVENT_ACTION_MASK;
     int idx = (acaoCompleta & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK)
@@ -585,11 +627,10 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
         Dedo& d = t->dedos[id];
         d.ativo = true; d.x = x; d.y = y; d.mov = 0; d.t0 = agora();
         d.ultimoAcao = 0; d.quebrou = false; d.extra = 0; d.papel = P_NADA;
-        if (t->pausado) { t->pausado = false; return 1; }   // qualquer toque continua o jogo
         d.papel = papelPara(t, x, y, &d.extra);
         if (d.papel == P_SLOT) sel = d.extra;
         else if (d.papel == P_MAIS) t->inventario = true;
-        else if (d.papel == P_PAUSA) { t->pausado = true; salvarMundo(caminhoSave); }
+        else if (d.papel == P_PAUSA) { U.scr = SC_PAUSE; salvarMundo(caminhoSave); soltaDedos(t); return 1; }
         else if (d.papel == P_INV) { barra[sel] = INV[d.extra]; t->inventario = false; }
         else if (d.papel == P_FECHAR) t->inventario = false;
     } else if (acao == AMOTION_EVENT_ACTION_MOVE) {
@@ -601,8 +642,9 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
             float x = AMotionEvent_getX(ev, i), y = AMotionEvent_getY(ev, i);
             float ddx = x - d.x, ddy = y - d.y;
             if (d.papel == P_OLHAR && !t->inventario && !t->pausado) {
-                yaw += ddx * 0.35f;
-                pitch -= ddy * 0.35f;
+                float k = 0.35f * optSens() / 100.0f;
+                yaw += ddx * k;
+                pitch -= ddy * k;
                 if (pitch > 89) pitch = 89;
                 if (pitch < -89) pitch = -89;
                 d.mov += fabsf(ddx) + fabsf(ddy);
@@ -626,7 +668,7 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
 
 // --- desenho 2D
 static void desenhaV(GLenum modo, const float* v, int n, float r, float g, float b, float a) {
-    glColor4f(r, g, b, a);
+    glColor4f(r, g, b, a * g_alfa);
     glVertexPointer(2, GL_FLOAT, 0, v);
     glDrawArrays(modo, 0, n);
 }
@@ -656,7 +698,7 @@ static void texQuad(GLuint tex, float x, float y, float w, float h,
     glEnable(GL_TEXTURE_2D);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glColor4f(1, 1, 1, 1);
+    glColor4f(1, 1, 1, g_alfa);
     glVertexPointer(2, GL_FLOAT, 0, v);
     glTexCoordPointer(2, GL_FLOAT, 0, uv);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -688,6 +730,11 @@ static void desenharHud(Tela* t) {
 
     float W = (float)t->largura, H = (float)t->altura;
 
+    g_alfa = 1.0f;
+    if (optBrilho() > 0) quad(0, 0, W, H, 1, 1, 1, optBrilho() * 0.25f);
+    if (optSemHud() && !t->inventario) goto fim_hud;
+    g_alfa = 0.25f + 0.75f * optOpac();
+
     if (!t->inventario) {
         // mira
         quad(W / 2 - 6, H / 2 - 1, 12, 2, 1, 1, 1, 0.8f);
@@ -695,13 +742,23 @@ static void desenharHud(Tela* t) {
 
         // coracoes e armadura
         float hs = 0.046f * H, ox = 0.015f * H, oy = 0.015f * H;
-        for (int i = 0; i < 10; i++)
-            texQuad(t->hud, ox + i * hs, oy, hs, hs, 0, 0, 9.0f / 32, 9.0f / 16);
-        for (int i = 0; i < 10; i++)
-            texQuad(t->hud, ox + 10 * hs + hs + i * hs, oy, hs, hs, 9.0f / 32, 0, 18.0f / 32, 9.0f / 16);
-        // contador: cada quadradinho = 5 quadros por segundo
-        for (int i = 0; i < t->fps / 5 && i < 20; i++)
-            quad(ox + i * 5.0f, oy + hs + 3, 3, 3, 1, 1, 1, 0.8f);
+        if (modoAtual == 0) {
+            for (int i = 0; i < 10; i++)
+                texQuad(t->hud, ox + i * hs, oy, hs, hs, 0, 0, 9.0f / 32, 9.0f / 16);
+            for (int i = 0; i < 10; i++)
+                texQuad(t->hud, ox + 10 * hs + hs + i * hs, oy, hs, hs, 9.0f / 32, 0, 18.0f / 32, 9.0f / 16);
+        }
+        {
+            float esc = H / 160.0f, ty = oy + (modoAtual == 0 ? hs + 3 : 0);
+            char b[64];
+            g_alfa = 1.0f;
+            if (optMostraFps()) { snprintf(b, sizeof(b), "%d FPS", t->fps); txtRawSombra(ox, ty, b, 0xFFFFFFFFu, esc); ty += 10 * esc; }
+            if (optMostraXYZ()) {
+                snprintf(b, sizeof(b), "X:%.1f Y:%.1f Z:%.1f", pos[0], pos[1], pos[2]);
+                txtRawSombra(ox, ty, b, 0xFFFFFFFFu, esc);
+            }
+            g_alfa = 0.25f + 0.75f * optOpac();
+        }
 
         // setas
         for (int p = P_CIMA; p <= P_PULO; p++) {
@@ -766,6 +823,8 @@ static void desenharHud(Tela* t) {
         triangulo(W / 2 - q * 0.7f, H / 2 - q, W / 2 - q * 0.7f, H / 2 + q, W / 2 + q, H / 2, 1, 1, 1, 0.9f);
     }
 
+fim_hud:
+    g_alfa = 1.0f;
     glPopMatrix();
     glMatrixMode(GL_PROJECTION);
     glPopMatrix();
@@ -773,7 +832,7 @@ static void desenharHud(Tela* t) {
     glDisable(GL_BLEND);
 }
 
-static void desenhar(Tela* t) {
+static void desenhar(Tela* t, bool comHud) {
     float olhoY = pos[1] + ALTURA_OLHOS;
     bool sub = isLiquidId(bloco((int)floorf(pos[0]), (int)floorf(olhoY), (int)floorf(pos[2])));
     float ceu[4] = { 0.5f, 0.7f, 1.0f, 1.0f };
@@ -812,6 +871,8 @@ static void desenhar(Tela* t) {
             // pula pedacos que ficam atras de voce (se nao estiver olhando para baixo)
             float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
             if (pitch < 50 && pitch > -50 && ddx * fx + ddz * fz < -12) continue;
+            { static const float lim[4] = { 24, 40, 64, 120 };
+              if (sqrtf(ddx * ddx + ddz * ddz) > lim[optDist()] + 12) continue; }
             glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &m[0].x);
             glTexCoordPointer(2, GL_FLOAT, sizeof(Vertice), &m[0].u);
             glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), m[0].cor);
@@ -820,7 +881,7 @@ static void desenhar(Tela* t) {
 
     // contorno do bloco mirado
     Alvo a = mirar();
-    if (a.ok && !t->inventario) {
+    if (a.ok && !t->inventario && optContorno() && comHud) {
         float e = 0.003f, x0 = a.x - e, y0 = a.y - e, z0 = a.z - e;
         float x1 = a.x + 1 + e, y1 = a.y + 1 + e, z1 = a.z + 1 + e;
         float v[72] = {
@@ -836,7 +897,7 @@ static void desenhar(Tela* t) {
         glDrawArrays(GL_LINES, 0, 24);
     }
 
-    desenharHud(t);
+    if (comHud) desenharHud(t);
 
     t->quadros++;
     double decorrido = agora() - t->inicio;
@@ -845,18 +906,66 @@ static void desenhar(Tela* t) {
         t->quadros = 0;
         t->inicio = agora();
     }
+}
+
+// ---- ligacao entre os menus e o jogo
+static android_app* g_app = 0;
+static WInfo g_pendente;
+static bool g_temPendente = false, g_pendenteNovo = false;
+
+static void hookJogar(const WInfo& w, bool novo) { g_pendente = w; g_pendenteNovo = novo; g_temPendente = true; }
+static void hookSair() { if (pronto) salvarMundo(caminhoSave); pronto = false; }
+static void hookTeclado(bool mostrar) {
+    if (!g_app || !g_app->activity) return;
+    if (mostrar) ANativeActivity_showSoftInput(g_app->activity, ANATIVEACTIVITY_SHOW_SOFT_INPUT_FORCED);
+    else ANativeActivity_hideSoftInput(g_app->activity, 0);
+}
+
+static void abrirMundo(Tela* t) {
+    // tela de carregamento
+    uiComeco();
+    fundo(0.016f);
+    rect(0, 0, VW, VH, 0x90000000u);
+    txtCentro(VW / 2, VH / 2 - 4, "Generating level...", C_WHITE);
+    uiFim();
     eglSwapBuffers(t->display, t->surface);
+
+    const WInfo& w = g_pendente;
+    caminhoMundo(w.id, caminhoSave, sizeof(caminhoSave));
+    modoAtual = w.modo;
+    memset(&mundo, 0, sizeof(mundo));
+    for (int c = 0; c < CHUNKS; c++) for (int d = 0; d < CHUNKS; d++) malha[c][d].clear();
+    sel = 0;
+    barra[0] = BLOCK_GRASS; barra[1] = BLOCK_DIRT; barra[2] = BLOCK_STONE; barra[3] = BLOCK_SAND; barra[4] = BLOCK_LOG;
+    bool ok = !g_pendenteNovo && carregarMundo(caminhoSave);
+    if (!ok) {
+        memset(&mundo, 0, sizeof(mundo));
+        gerarMundo(w.semente);
+        nascer();
+        vy = 0; yaw = 0; pitch = 0;
+    }
+    construirTudo();
+    pronto = true;
+    sujo = true;
+    salvarMundo(caminhoSave);
+    sujo = false;
+    soltaDedos(t);
+    t->fps = 0; t->quadros = 0; t->inicio = agora();
+    U.scr = SC_GAME;
 }
 
 void android_main(android_app* app) {
     app_dummy();
     static Tela t;
+    g_app = app;
+    g_am = app->activity->assetManager;
     t.display = EGL_NO_DISPLAY; t.surface = EGL_NO_SURFACE; t.context = EGL_NO_CONTEXT;
     t.atlas = t.hud = 0; t.largura = t.altura = 1; t.quadros = t.fps = 0; t.inicio = 0;
     t.pausado = t.inventario = false;
     for (int i = 0; i < 10; i++) t.dedos[i].ativo = false;
-    if (app->activity && app->activity->internalDataPath)
-        snprintf(caminhoSave, sizeof(caminhoSave), "%s/mundo.dat", app->activity->internalDataPath);
+    const char* dir = (app->activity && app->activity->internalDataPath) ? app->activity->internalDataPath : ".";
+    uiIniciar(dir);
+    HK.jogar = hookJogar; HK.sairParaTitulo = hookSair; HK.teclado = hookTeclado;
     app->userData = &t;
     app->onAppCmd = comando;
     app->onInputEvent = entrada;
@@ -870,7 +979,7 @@ void android_main(android_app* app) {
             if (fonte) fonte->process(app, fonte);
             if (app->destroyRequested) { encerrar(&t); return; }
         }
-        if (t.display == EGL_NO_DISPLAY || !pronto) continue;
+        if (t.display == EGL_NO_DISPLAY) continue;
 
         double n = agora();
         float dt = (float)(n - ultimo);
@@ -878,28 +987,42 @@ void android_main(android_app* app) {
         if (dt > 0.05f) dt = 0.05f;
         if (dt < 0.0005f) dt = 0.0005f;
 
-        if (sujo && n - ultimoSave > 20.0) { salvarMundo(caminhoSave); ultimoSave = n; }
+        if (g_temPendente) { g_temPendente = false; abrirMundo(&t); ultimo = agora(); continue; }
 
-        if (!t.pausado && !t.inventario) {
-            float jx = 0, jy = 0;
-            if (segurando(&t, P_CIMA)) jy += 1;
-            if (segurando(&t, P_BAIXO)) jy -= 1;
-            if (segurando(&t, P_DIR)) jx += 1;
-            if (segurando(&t, P_ESQ)) jx -= 1;
-            if (jx != 0 && jy != 0) { jx *= 0.707f; jy *= 0.707f; }
-            fisica(dt, jx, jy, segurando(&t, P_PULO));
+        if (U.scr == SC_GAME && pronto) {
+            int ev = optAutoSave();
+            if (sujo && ev > 0 && n - ultimoSave > ev) { salvarMundo(caminhoSave); ultimoSave = n; }
+            if (!t.inventario) {
+                float jx = 0, jy = 0;
+                if (segurando(&t, P_CIMA)) jy += 1;
+                if (segurando(&t, P_BAIXO)) jy -= 1;
+                if (segurando(&t, P_DIR)) jx += 1;
+                if (segurando(&t, P_ESQ)) jx -= 1;
+                if (jx != 0 && jy != 0) { jx *= 0.707f; jy *= 0.707f; }
+                fisica(dt, jx, jy, segurando(&t, P_PULO));
 
-            // segurar o dedo parado na tela = quebrar bloco (repete enquanto segura)
-            for (int i = 0; i < 10; i++) {
-                Dedo& d = t.dedos[i];
-                if (!d.ativo || d.papel != P_OLHAR || d.mov >= 12) continue;
-                if (n - d.t0 > 0.4 && n - d.ultimoAcao > 0.3) {
-                    quebrar();
-                    d.quebrou = true;
-                    d.ultimoAcao = n;
+                // segurar o dedo parado na tela = quebrar bloco (repete enquanto segura)
+                for (int i = 0; i < 10; i++) {
+                    Dedo& d = t.dedos[i];
+                    if (!d.ativo || d.papel != P_OLHAR || d.mov >= 12) continue;
+                    if (n - d.t0 > 0.4 && n - d.ultimoAcao > 0.3) {
+                        quebrar();
+                        d.quebrou = true;
+                        d.ultimoAcao = n;
+                    }
                 }
             }
+            desenhar(&t, true);
+            eglSwapBuffers(t.display, t.surface);
+            if (optFps30()) {
+                double gasto = agora() - n;
+                if (gasto < 0.033) usleep((useconds_t)((0.033 - gasto) * 1e6));
+            }
+        } else {
+            if (U.scr == SC_PAUSE && pronto) desenhar(&t, false);
+            uiQuadro(dt);
+            eglSwapBuffers(t.display, t.surface);
+            usleep(8000);
         }
-        desenhar(&t);
     }
 }
