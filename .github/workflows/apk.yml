@@ -28,7 +28,7 @@ jobs:
           cp $D/gui/background/panorama_*.png out/assets/gui/background/
           cp $D/font/default8.png out/assets/font/
           cp $D/skins/char.png out/assets/skins/
-          cp psp/data/splashes.txt out/assets/
+          cp psp/data/splashes.txt psp/data/images/terrain.png out/assets/
       - name: Compilar e assinar
         run: |
           "$HOME/android-ndk-r15c/ndk-build" NDK_PROJECT_PATH=.
