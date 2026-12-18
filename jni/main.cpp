@@ -19,10 +19,8 @@
 #include "menus.h"
 
 #define TILES 16
+#define T_NEVE 66     // indices em terrain.png (linha*16 + coluna)
 #define PI 3.14159265f
-
-enum { T_GRAMA, T_LADO, T_TERRA, T_PEDRA, T_AREIA, T_AGUA, T_TRONCO, T_FOLHA,
-       T_CASCALHO, T_NEVE, T_GELO, T_ROCHA, T_MINERIO, T_CACTO, T_ARENITO, T_LAVA };
 
 struct Vertice {
     float x, y, z, u, v;
@@ -32,6 +30,7 @@ struct Vertice {
 static World mundo;
 static bool pronto = false;
 static std::vector<Vertice> malha[CHUNKS][CHUNKS];
+static std::vector<Vertice> malhaAgua[CHUNKS][CHUNKS];
 
 //=== LOGICA (sem OpenGL)
 static void gerarMundo(long semente) {
@@ -62,30 +61,58 @@ static bool solido(int x, int y, int z) {
     return !vazio(id) && !isLiquidId(id);
 }
 
-static int textura(unsigned char id, int face, bool nevado) {
+// folhas: 0/1 = opacas (rapido), 2 = com buracos (bonito)
+static int folhasBonitas = 0;
+
+// Indices do terrain.png do projeto de PSP. face: 0 frente, 1 direita, 2 tras, 3 esquerda, 4 topo, 5 base
+// cor: tinta multiplicada (0xAABBGGRR), como o PSP faz com grama, folhas
+static int textura(unsigned char id, int face, bool nevado, unsigned* cor) {
+    *cor = 0xFFFFFFFFu;
     if (nevado && face == 4) return T_NEVE;
     switch (id) {
-        case BLOCK_GRASS: return face == 4 ? T_GRAMA : T_LADO;
-        case BLOCK_DIRT: return T_TERRA;
-        case BLOCK_SAND: return T_AREIA;
-        case BLOCK_SANDSTONE: return T_ARENITO;
-        case BLOCK_WATER: case BLOCK_CALM_WATER: return T_AGUA;
-        case BLOCK_LAVA: case BLOCK_CALM_LAVA: return T_LAVA;
-        case BLOCK_LOG: return T_TRONCO;
-        case BLOCK_LEAVES: return T_FOLHA;
-        case BLOCK_GRAVEL: case BLOCK_CLAY: return T_CASCALHO;
-        case BLOCK_ICE: return T_GELO;
+        case BLOCK_GRASS:
+            if (face == 4) { *cor = 0xFF6BBD7Cu; return 0; }
+            return face == 5 ? 2 : 3;
+        case BLOCK_DIRT: return 2;
+        case BLOCK_SAND: return 18;
+        case BLOCK_SANDSTONE: return face == 4 ? 176 : face == 5 ? 208 : 192;
+        case BLOCK_WATER: case BLOCK_CALM_WATER: return face >= 4 ? 205 : 206;
+        case BLOCK_LAVA: case BLOCK_CALM_LAVA: return face >= 4 ? 237 : 238;
+        case BLOCK_LOG: return face >= 4 ? 21 : 20;
+        case BLOCK_LEAVES: *cor = 0xFF18B548u; return folhasBonitas ? 52 : 53;
+        case BLOCK_GRAVEL: return 19;
+        case BLOCK_CLAY: return 72;
+        case BLOCK_ICE: return 67;
         case BLOCK_SNOW_BLOCK: return T_NEVE;
-        case BLOCK_BEDROCK: return T_ROCHA;
-        case BLOCK_CACTUS: case BLOCK_PUMPKIN: return T_CACTO;
-        case BLOCK_ORE_COAL: case BLOCK_ORE_IRON: case BLOCK_ORE_GOLD: case BLOCK_ORE_DIAMOND:
-        case BLOCK_ORE_REDSTONE: case BLOCK_ORE_LAPIS: return T_MINERIO;
-        default: return T_PEDRA;
+        case BLOCK_BEDROCK: return 17;
+        case BLOCK_COBBLESTONE: return 16;
+        case BLOCK_CACTUS: return face == 4 ? 69 : face == 5 ? 71 : 70;
+        case BLOCK_PUMPKIN: return face >= 4 ? 102 : 118;
+        case BLOCK_ORE_COAL: return 34;
+        case BLOCK_ORE_IRON: return 33;
+        case BLOCK_ORE_GOLD: return 32;
+        case BLOCK_ORE_DIAMOND: return 50;
+        case BLOCK_ORE_REDSTONE: return 51;
+        case BLOCK_ORE_LAPIS: return 160;
+        default: return 1;
+    }
+}
+// plantas desenhadas como duas telas cruzadas. devolve -1 se nao for planta
+static int planta(unsigned char id, unsigned* cor) {
+    *cor = 0xFFFFFFFFu;
+    switch (id) {
+        case BLOCK_TALLGRASS: *cor = 0xFF6BBD7Cu; return 39;
+        case BLOCK_FLOWER: return 13;
+        case BLOCK_ROSE: return 12;
+        case BLOCK_MUSHROOM_BROWN: return 29;
+        case BLOCK_MUSHROOM_RED: return 28;
+        case BLOCK_REEDS: return 73;
+        default: return -1;
     }
 }
 
 // face: 0 frente(+z), 1 direita(+x), 2 tras(-z), 3 esquerda(-x), 4 topo, 5 base
-static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float y, float z) {
+static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float y, float z, unsigned tinta = 0xFFFFFFFFu) {
     static const float c[6][4][3] = {
         { {0,0,1}, {1,0,1}, {0,1,1}, {1,1,1} },
         { {1,0,1}, {1,0,0}, {1,1,1}, {1,1,0} },
@@ -96,27 +123,52 @@ static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float 
     static const float uv[4][2] = { {0,1}, {1,1}, {0,0}, {1,0} };
     static const int ordem[6] = { 0, 1, 2, 2, 1, 3 };
     static const int luz[6] = { 205, 155, 205, 155, 255, 120 };
+    float col = (float)(tile & 15), lin = (float)(tile >> 4);
     for (int i = 0; i < 6; i++) {
         int k = ordem[i];
         Vertice p;
         p.x = x + c[face][k][0];
         p.y = y + c[face][k][1];
         p.z = z + c[face][k][2];
-        p.u = (tile + 0.01f + uv[k][0] * 0.98f) / TILES;
-        p.v = uv[k][1];
-        p.cor[0] = p.cor[1] = p.cor[2] = luz[face];
-        p.cor[3] = 255;
+        p.u = (col + 0.01f + uv[k][0] * 0.98f) / TILES;
+        p.v = (lin + 0.01f + uv[k][1] * 0.98f) / TILES;
+        p.cor[0] = (unsigned char)(luz[face] * (tinta & 255) / 255);
+        p.cor[1] = (unsigned char)(luz[face] * ((tinta >> 8) & 255) / 255);
+        p.cor[2] = (unsigned char)(luz[face] * ((tinta >> 16) & 255) / 255);
+        p.cor[3] = (unsigned char)(tinta >> 24);
         m.push_back(p);
     }
 }
 
-// Refaz a malha de um pedaco 16x16 do mundo
+// duas telas em X (cada uma visivel dos dois lados)
+static void addCruz(std::vector<Vertice>& m, int tile, float x, float y, float z, unsigned tinta) {
+    static const float q[2][4][2] = { { {0,0}, {1,1}, {0,0}, {1,1} }, { {1,0}, {0,1}, {1,0}, {0,1} } };
+    static const int ordem[2][6] = { { 0, 1, 2, 2, 1, 3 }, { 1, 0, 3, 3, 0, 2 } };
+    float col = (float)(tile & 15), lin = (float)(tile >> 4);
+    for (int p = 0; p < 2; p++)
+        for (int lado = 0; lado < 2; lado++)
+            for (int i = 0; i < 6; i++) {
+                int k = ordem[lado][i];
+                Vertice v;
+                v.x = x + q[p][k][0]; v.z = z + q[p][k][1];
+                v.y = y + (k >= 2 ? 1.0f : 0.0f);
+                v.u = (col + 0.01f + ((k & 1) ? 0.98f : 0.0f)) / TILES;
+                v.v = (lin + 0.01f + ((k >= 2) ? 0.0f : 0.98f)) / TILES;
+                v.cor[0] = (unsigned char)(235 * (tinta & 255) / 255);
+                v.cor[1] = (unsigned char)(235 * ((tinta >> 8) & 255) / 255);
+                v.cor[2] = (unsigned char)(235 * ((tinta >> 16) & 255) / 255);
+                v.cor[3] = 255;
+                m.push_back(v);
+            }
+}
+
 static void construirChunk(int cx, int cz) {
     static const int dx[6] = { 0, 1, 0, -1, 0, 0 };
     static const int dy[6] = { 0, 0, 0, 0, 1, -1 };
     static const int dz[6] = { 1, 0, -1, 0, 0, 0 };
     std::vector<Vertice>& m = malha[cx][cz];
-    m.clear();
+    std::vector<Vertice>& ma = malhaAgua[cx][cz];
+    m.clear(); ma.clear();
     for (int lx = 0; lx < 16; lx++)
         for (int lz = 0; lz < 16; lz++) {
             int x = cx * 16 + lx, z = cz * 16 + lz;
@@ -124,7 +176,11 @@ static void construirChunk(int cx, int cz) {
             while (topo > 0 && mundo.blocos[x][z][topo] == BLOCK_AIR) topo--;
             for (int y = 0; y <= topo; y++) {
                 unsigned char id = mundo.blocos[x][z][y];
-                if (vazio(id)) continue;
+                if (vazio(id)) {
+                    unsigned pc; int pt = planta(id, &pc);
+                    if (pt >= 0) addCruz(m, pt, (float)x, (float)y, (float)z, pc);
+                    continue;
+                }
                 bool liq = isLiquidId(id);
                 bool nevado = bloco(x, y + 1, z) == BLOCK_TOPSNOW;
                 for (int f = 0; f < 6; f++) {
@@ -136,7 +192,14 @@ static void construirChunk(int cx, int cz) {
                         unsigned char nb = mundo.blocos[nx][nz][ny];
                         vis = vazio(nb) || (!liq && isLiquidId(nb));
                     }
-                    if (vis) addFace(m, f, textura(id, f, nevado), (float)x, (float)y, (float)z);
+                    if (!vis) continue;
+                    unsigned cor; int tl = textura(id, f, nevado, &cor);
+                    if (liq && (id == BLOCK_WATER || id == BLOCK_CALM_WATER))
+                        addFace(ma, f, tl, (float)x, (float)y, (float)z, 0xB4FFFFFFu);
+                    else {
+                        addFace(liq ? ma : m, f, tl, (float)x, (float)y, (float)z, cor);
+                        if (id == BLOCK_GRASS && f < 4 && !nevado) addFace(m, f, 38, (float)x, (float)y, (float)z, 0xFF6BBD7Cu);
+                    }
                 }
             }
         }
@@ -390,35 +453,14 @@ static double agora() {
     return ts.tv_sec + ts.tv_nsec / 1e9;
 }
 
-// Texturas simples feitas por codigo, todas numa imagem 256x16
+// Texturas originais do projeto de PSP (terrain.png, 16x16 quadradinhos de 16 pixels)
 static GLuint criarAtlas() {
-    static const unsigned char cor[TILES][3] = {
-        {95,159,53}, {134,96,67}, {134,96,67}, {128,128,128}, {219,207,142}, {48,90,200},
-        {104,82,50}, {52,112,36}, {136,126,126}, {240,245,250}, {150,185,240}, {70,70,70},
-        {110,110,110}, {20,130,40}, {216,200,140}, {220,100,20} };
-    static unsigned char p[16 * 256 * 3];
-    for (int y = 0; y < 16; y++)
-        for (int x = 0; x < 256; x++) {
-            int t = x / 16;
-            const unsigned char* base = cor[t];
-            if (t == T_LADO && y < 3 + (x * 7) % 3) base = cor[T_GRAMA];
-            int v = rand() % 30 - 15;
-            if (t == T_TRONCO && x % 4 == 0) v -= 25;
-            if (t == T_MINERIO && rand() % 6 == 0) v = -70;
-            if (base[0] > 230) v = v / 3 - 5;
-            unsigned char* c = &p[(y * 256 + x) * 3];
-            for (int i = 0; i < 3; i++) {
-                int n = base[i] + v;
-                c[i] = n < 0 ? 0 : n > 255 ? 255 : n;
-            }
-        }
-    GLuint id;
-    glGenTextures(1, &id);
-    glBindTexture(GL_TEXTURE_2D, id);
+    static Tx t;
+    if (!txLoad(t, "terrain.png")) return 0;
+    glBindTexture(GL_TEXTURE_2D, t.id);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 256, 16, 0, GL_RGB, GL_UNSIGNED_BYTE, p);
-    return id;
+    return t.id;
 }
 
 // Imagem 32x16 com o coracao (em 0,0) e o icone de armadura (em 9,0), 9x9 pixels cada
@@ -667,6 +709,7 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
 }
 
 // --- desenho 2D
+static float g_mr = 1, g_mg = 1, g_mb = 1;
 static void desenhaV(GLenum modo, const float* v, int n, float r, float g, float b, float a) {
     glColor4f(r, g, b, a * g_alfa);
     glVertexPointer(2, GL_FLOAT, 0, v);
@@ -698,7 +741,7 @@ static void texQuad(GLuint tex, float x, float y, float w, float h,
     glEnable(GL_TEXTURE_2D);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glColor4f(1, 1, 1, g_alfa);
+    glColor4f(g_mr, g_mg, g_mb, g_alfa);
     glVertexPointer(2, GL_FLOAT, 0, v);
     glTexCoordPointer(2, GL_FLOAT, 0, uv);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -706,12 +749,18 @@ static void texQuad(GLuint tex, float x, float y, float w, float h,
     glDisable(GL_TEXTURE_2D);
 }
 static void iconeBloco(const Tela* t, unsigned char id, const Ret& r, float margem) {
-    int tile = textura(id, 4, false);
-    float u0 = (float)tile / TILES + 0.002f, u1 = (float)(tile + 1) / TILES - 0.002f;
-    texQuad(t->atlas, r.x + margem, r.y + margem, r.w - 2 * margem, r.h - 2 * margem, u0, 0, u1, 1);
+    unsigned cor; int tile = textura(id, 0, false, &cor);
+    if (id == BLOCK_GRASS) cor = 0xFFFFFFFFu;
+    if (id == BLOCK_LEAVES) { tile = 53; cor = 0xFF18B548u; }
+    float col = (float)(tile & 15), lin = (float)(tile >> 4);
+    g_mr = (cor & 255) / 255.0f; g_mg = ((cor >> 8) & 255) / 255.0f; g_mb = ((cor >> 16) & 255) / 255.0f;
+    texQuad(t->atlas, r.x + margem, r.y + margem, r.w - 2 * margem, r.h - 2 * margem,
+            (col + 0.02f) / TILES, (lin + 0.02f) / TILES, (col + 0.98f) / TILES, (lin + 0.98f) / TILES);
+    g_mr = g_mg = g_mb = 1;
 }
 
 static void desenharHud(Tela* t) {
+    glDisable(GL_ALPHA_TEST);
     glDisable(GL_FOG);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
@@ -855,6 +904,11 @@ static void desenhar(Tela* t, bool comHud) {
     glTranslatef(-pos[0], -olhoY, -pos[2]);
 
     glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.5f);
     glEnable(GL_CULL_FACE);
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, t->atlas);
@@ -878,6 +932,25 @@ static void desenhar(Tela* t, bool comHud) {
             glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), m[0].cor);
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)m.size());
         }
+
+    // agua: translucida, desenhada depois do resto
+    glDisable(GL_ALPHA_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    for (int cx = 0; cx < CHUNKS; cx++)
+        for (int cz = 0; cz < CHUNKS; cz++) {
+            std::vector<Vertice>& m = malhaAgua[cx][cz];
+            if (m.empty()) continue;
+            float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
+            if (pitch < 50 && pitch > -50 && ddx * fx + ddz * fz < -12) continue;
+            glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &m[0].x);
+            glTexCoordPointer(2, GL_FLOAT, sizeof(Vertice), &m[0].u);
+            glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), m[0].cor);
+            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)m.size());
+        }
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
 
     // contorno do bloco mirado
     Alvo a = mirar();
@@ -934,7 +1007,8 @@ static void abrirMundo(Tela* t) {
     caminhoMundo(w.id, caminhoSave, sizeof(caminhoSave));
     modoAtual = w.modo;
     memset(&mundo, 0, sizeof(mundo));
-    for (int c = 0; c < CHUNKS; c++) for (int d = 0; d < CHUNKS; d++) malha[c][d].clear();
+    for (int c = 0; c < CHUNKS; c++) for (int d = 0; d < CHUNKS; d++) { malha[c][d].clear(); malhaAgua[c][d].clear(); }
+    folhasBonitas = (g_opt[2][2] == 2) ? 1 : 0;
     sel = 0;
     barra[0] = BLOCK_GRASS; barra[1] = BLOCK_DIRT; barra[2] = BLOCK_STONE; barra[3] = BLOCK_SAND; barra[4] = BLOCK_LOG;
     bool ok = !g_pendenteNovo && carregarMundo(caminhoSave);
