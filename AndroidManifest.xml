@@ -5,7 +5,8 @@
     <application android:label="PocketCraft" android:hasCode="false">
         <activity android:name="android.app.NativeActivity"
             android:screenOrientation="landscape"
-            android:configChanges="orientation|keyboardHidden"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize"
+            android:windowSoftInputMode="stateHidden|adjustNothing"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
             <meta-data android:name="android.app.lib_name" android:value="main" />
             <intent-filter>
