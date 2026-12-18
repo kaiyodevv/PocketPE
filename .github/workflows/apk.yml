@@ -19,6 +19,16 @@ jobs:
           for f in world/level/world.h world/level/chunk/chunk.h world/level/chunk/chunk_cache.h pspkernel.h pspthreadman.h; do
             echo '#include "mundo.h"' > shim/$f
           done
+      - name: Baixar leitor de PNG e imagens do jogo
+        run: |
+          curl -fsSLo jni/stb_image.h https://raw.githubusercontent.com/nothings/stb/21866938dc8288aec83f31bb02e655a0d3847cd7/stb_image.h
+          D=psp/data/images
+          mkdir -p out/assets/gui/background out/assets/font out/assets/skins
+          cp $D/gui/gui_game.png $D/gui/touchgui.png $D/gui/title.png $D/gui/default_world.png $D/gui/background.png out/assets/gui/
+          cp $D/gui/background/panorama_*.png out/assets/gui/background/
+          cp $D/font/default8.png out/assets/font/
+          cp $D/skins/char.png out/assets/skins/
+          cp psp/data/splashes.txt out/assets/
       - name: Compilar e assinar
         run: |
           "$HOME/android-ndk-r15c/ndk-build" NDK_PROJECT_PATH=.
@@ -27,7 +37,7 @@ jobs:
           mkdir -p out/lib/armeabi
           cp libs/armeabi/libmain.so out/lib/armeabi/
           $BT/aapt package -f -M AndroidManifest.xml -I $JAR -F out/base.apk
-          (cd out && $BT/aapt add base.apk lib/armeabi/libmain.so)
+          (cd out && $BT/aapt add base.apk lib/armeabi/libmain.so $(find assets -type f))
           $BT/zipalign -f 4 out/base.apk out/alinhado.apk
           keytool -genkeypair -keystore debug.jks -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Debug
           $BT/apksigner sign --ks debug.jks --ks-pass pass:android --out PocketCraft.apk out/alinhado.apk
