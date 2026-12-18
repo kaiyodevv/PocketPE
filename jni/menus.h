@@ -574,7 +574,7 @@ static void uiIniciar(const char* dir) {   // uma vez so, no comeco do programa
 static void uiComeco() {
 #ifndef MENU_SOFT
     glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_FOG); glDisable(GL_LIGHTING);
-    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_SCISSOR_TEST); glDisable(GL_ALPHA_TEST); glDepthMask(GL_TRUE);
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrthof(-U.ox * 2 * 0 - U.ox, U.visW - U.ox, U.visH - U.oy, -U.oy, -1, 1);
