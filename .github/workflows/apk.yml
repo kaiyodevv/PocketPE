@@ -28,7 +28,7 @@ jobs:
           cp $D/gui/background/panorama_*.png out/assets/gui/background/
           cp $D/font/default8.png out/assets/font/
           cp $D/skins/char.png out/assets/skins/
-          cp assets/gui2.png assets/gui_blocks.png out/assets/hud/
+          cp assets/gui.png assets/gui2.png assets/gui_blocks.png out/assets/hud/
           cp $D/mob/pig.png $D/mob/cow.png $D/mob/sheep.png $D/mob/sheep_fur.png $D/mob/chicken.png $D/mob/zombie.png $D/mob/creeper.png out/assets/mob/
           cp psp/data/splashes.txt psp/data/images/terrain.png psp/data/sound/sounds.bin out/assets/
       - name: Compilar e assinar
