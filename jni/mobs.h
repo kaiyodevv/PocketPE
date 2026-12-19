@@ -9,6 +9,9 @@ enum { M_PORCO, M_VACA, M_OVELHA, M_GALINHA, M_ZUMBI, M_CREEPER, M_NTIPOS };
 #define DEG2RAD 0.01745329252f
 #define RAD2DEG 57.2957795f
 
+// itens que nao sao blocos (numeros a partir de 256)
+enum { ITEM_PENA = 256, ITEM_COURO, ITEM_POLVORA, ITEM_CARVAO, ITEM_DIAMANTE, ITEM_FIM };
+static void soltar(int id, int n, float x, float y, float z, float forca);   // survival.h
 static float mRand() { return (rand() & 0x7FFF) / 32768.0f; }                 // 0..1
 static float mRand(float a, float b) { return a + (b - a) * mRand(); }
 static float mWrap(float a) { while (a > 180.0f) a -= 360.0f; while (a < -180.0f) a += 360.0f; return a; }
@@ -191,7 +194,17 @@ static void danoMob(Mob& m, float d, float fx, float fz) {
     if (l < 0.001f) { dx = 1; dz = 0; l = 1; }
     m.kx = dx / l * 6.0f; m.kz = dz / l * 6.0f;
     if (m.noChao) { m.vy = 5.0f; m.noChao = false; }
-    if (m.vida <= 0) { m.morte = 0.001f; somMob(m, 2, 1.0f); }
+    if (m.vida <= 0) {
+        m.morte = 0.001f; somMob(m, 2, 1.0f);
+        int item = 0, q = 1;
+        switch (m.tipo) {
+            case M_OVELHA: item = BLOCK_WOOL; q = 1; break;
+            case M_VACA: item = ITEM_COURO; q = rand() % 3; break;
+            case M_GALINHA: item = ITEM_PENA; q = rand() % 3; break;
+            case M_CREEPER: item = ITEM_POLVORA; q = rand() % 3; break;
+        }
+        if (item && q > 0) soltar(item, q, m.p[0], m.p[1] + 0.4f, m.p[2], 1.2f);
+    }
     else {
         somMob(m, 1, 1.0f);
         if (!MI[m.tipo].hostil) { m.fuga = 3.0f; m.dirAng = atan2f(-dx, dz) * RAD2DEG + mRand(-40, 40); m.andando = true; }
