@@ -388,6 +388,7 @@ static const Linha L_GAME[] = {
     { "Hide GUI", 0, 'b', OFFON, 2, 0, 0, 0 },
     { "Animated Character", 0, 'b', OFFON, 2, 0, 0, 0 },
     { "Interface Opacity", 0, 'p', { 0 }, 11, 0, 10, 8 },
+    { "GUI Size", 0, 'c', { "Normal", "Large", "Larger", "Huge" }, 4, 0, 0, 1 },
 };
 static const Linha L_CTRL[] = {
     { "Sensitivity", "Input", 'p', { 0 }, 21, 0, 10, 10 },
@@ -460,6 +461,7 @@ static bool  optMostraXYZ() { return g_opt[0][6] != 0; }
 static bool  optContorno()  { return g_opt[0][7] != 0; }
 static bool  optSemHud()    { return g_opt[0][8] != 0; }
 static float optOpac()      { return g_opt[0][10] / 10.0f; }
+static float optHudTam()    { static const float k[4] = { 1.0f, 1.15f, 1.3f, 1.5f }; return k[g_opt[0][11] & 3]; }
 static int   optDist()      { return g_opt[2][0]; }                      // 0 tiny .. 3 far
 static float optBrilho()    { return g_opt[2][7] / 10.0f; }
 static bool  optFps30()     { return g_opt[2][8] != 0; }
