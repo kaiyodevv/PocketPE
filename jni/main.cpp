@@ -442,7 +442,7 @@ struct Dedo {
     bool quebrou;
 };
 
-static Tx g_gui2, g_blk;   // interface: barra de blocos e icones 3D (enviados pelo usuario)
+static Tx g_gui, g_gui2, g_blk;   // interface: barra de blocos e icones 3D (enviados pelo usuario)
 
 struct Tela {
     EGLDisplay display;
@@ -537,6 +537,7 @@ static void iniciar(android_app* app, Tela* t) {
     uiTela((float)largura, (float)altura);
     uiRecursos();
     mobsRecursos();
+    txLoad(g_gui, "hud/gui.png");
     txLoad(g_gui2, "hud/gui2.png");
     txLoad(g_blk, "hud/gui_blocks.png");
     glClearColor(0.3f, 0.3f, 0.3f, 1.0f);
@@ -872,12 +873,12 @@ static void desenharHud(Tela* t) {
         for (int p = P_CIMA; p <= P_PULO; p++) {
             Ret r = rBotao(t, p);
             bool press = segurando(t, p);
-            if (U.touch.id) {
+            if (g_gui.id) {
                 static const float SX[5] = { 2, 54, 28, 80, 108 };   // cima, baixo, esq, dir, pulo
                 static const float SY[5] = { 109, 109, 109, 109, 111 };
                 static const float SW[5] = { 22, 22, 22, 22, 18 };
                 g_mr = g_mg = g_mb = press ? 0.6f : 1.0f;
-                sprite(U.touch, r.x, r.y, r.w, r.h, SX[p - P_CIMA], SY[p - P_CIMA], SW[p - P_CIMA], SW[p - P_CIMA]);
+                sprite(g_gui, r.x, r.y, r.w, r.h, SX[p - P_CIMA], SY[p - P_CIMA], SW[p - P_CIMA], SW[p - P_CIMA]);
                 g_mr = g_mg = g_mb = 1;
                 continue;
             }
@@ -898,9 +899,9 @@ static void desenharHud(Tela* t) {
         // pausa
         {
             Ret r = rBotao(t, P_PAUSA);
-            if (U.touch.id) {
+            if (g_gui.id) {
                 g_mr = g_mg = g_mb = segurando(t, P_PAUSA) ? 0.6f : 1.0f;
-                sprite(U.touch, r.x, r.y, r.w, r.h, 202, 66, 15, 15);
+                sprite(g_gui, r.x, r.y, r.w, r.h, 202, 66, 15, 15);
                 g_mr = g_mg = g_mb = 1;
             } else {
             quad(r.x, r.y, r.w, r.h, 0.55f, 0.55f, 0.55f, 0.45f);
@@ -933,7 +934,7 @@ static void desenharHud(Tela* t) {
             Ret s = rSlot(t, sel);
             if (g_gui2.id) {
                 float e = s.w * 0.1f;
-                sprite(U.touch.id ? U.touch : g_gui2, s.x - e, s.y - e, s.w + 2 * e, s.h + 2 * e, 0, 22, 24, 24);
+                sprite(g_gui.id ? g_gui : g_gui2, s.x - e, s.y - e, s.w + 2 * e, s.h + 2 * e, 0, 22, 24, 24);
             } else moldura(s, 2, 1, 1, 1, 1);
         }
     } else {
@@ -947,7 +948,7 @@ static void desenharHud(Tela* t) {
             else quad(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0.1f, 0.1f, 0.1f, 0.8f);
             iconeBloco(t, INV[i], r, r.w * 0.16f);
             if (INV[i] == barra[sel]) {
-                if (g_gui2.id) { float e = r.w * 0.08f; sprite(U.touch.id ? U.touch : g_gui2, r.x - e, r.y - e, r.w + 2 * e, r.h + 2 * e, 0, 22, 24, 24); }
+                if (g_gui2.id) { float e = r.w * 0.08f; sprite(g_gui.id ? g_gui : g_gui2, r.x - e, r.y - e, r.w + 2 * e, r.h + 2 * e, 0, 22, 24, 24); }
                 else moldura(r, 2, 1, 1, 1, 1);
             }
         }
