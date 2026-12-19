@@ -307,7 +307,7 @@ static bool apertado(float x, float y, float w, float h) {
     return U.down && !U.dragged && dentroR(U.sx, U.sy, x, y, w, h) && dentroR(U.px, U.py, x, y, w, h);
 }
 static bool tocado(float x, float y, float w, float h) {
-    if (U.tap && !U.tapDragged && dentroR(U.tx, U.ty, x, y, w, h)) { U.tap = false; return true; }
+    if (U.tap && !U.tapDragged && dentroR(U.tx, U.ty, x, y, w, h)) { U.tap = false; somClique(); return true; }
     return false;
 }
 // evento de toque em pixels reais. acao: 0 baixo, 1 mexeu, 2 soltou
@@ -430,7 +430,9 @@ static int g_opt[4][16];
 static void optPadrao() {
     for (int c = 0; c < 4; c++) for (int i = 0; i < CATN[c]; i++) g_opt[c][i] = CATL[c][i].padrao;
 }
+static void somAtualizaVolumes() { for (int i = 0; i < 8; i++) g_somPct[i] = g_opt[3][i] * 10; }
 static void optSalvar() {
+    somAtualizaVolumes();
     char p[600]; snprintf(p, sizeof(p), "%s/options.dat", g_dir);
     FILE* f = fopen(p, "wb"); if (!f) return;
     unsigned char b[1 + 64];
@@ -449,6 +451,7 @@ static void optCarregar() {
             if (v < CATL[c][i].n) g_opt[c][i] = v;
         }
     fclose(f);
+    somAtualizaVolumes();
 }
 // valores usados pelo jogo
 static int   optSens()      { return g_opt[1][0] * 10; }                 // 0..200 (%)

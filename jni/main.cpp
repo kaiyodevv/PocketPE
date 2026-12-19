@@ -16,6 +16,7 @@
 #include <vector>
 #include "mundo.h"
 #include "world/level/levelgen/mcpegen.h"
+#include "audio.h"
 #include "menus.h"
 
 #define TILES 16
@@ -340,6 +341,7 @@ static Alvo mirar() {
 static void quebrar() {
     Alvo a = mirar();
     if (!a.ok || mundo.blocos[a.x][a.z][a.y] == BLOCK_BEDROCK) return;
+    somBloco(mundo.blocos[a.x][a.z][a.y], 0.6f, 0.8f, CAT_BLOCOS);
     mundo.blocos[a.x][a.z][a.y] = BLOCK_AIR;
     if (a.y + 1 < WORLD_H) {   // plantas e neve em cima caem junto
         unsigned char acima = mundo.blocos[a.x][a.z][a.y + 1];
@@ -357,6 +359,7 @@ static void colocar() {
         pos[1] < a.ay + 1 && pos[1] + ALTURA > a.ay &&
         pos[2] - LARG < a.az + 1 && pos[2] + LARG > a.az) return;   // nao coloca dentro de voce
     mundo.blocos[a.ax][a.az][a.ay] = barra[sel];
+    somBloco(barra[sel], 0.6f, 0.8f, CAT_BLOCOS);
     editado(a.ax, a.az);
 }
 
@@ -608,6 +611,8 @@ static bool segurando(const Tela* t, int papel) {
 static void comando(android_app* app, int32_t cmd) {
     Tela* t = (Tela*)app->userData;
     if (cmd == APP_CMD_INIT_WINDOW && app->window) iniciar(app, t);
+    if (cmd == APP_CMD_RESUME) somPausa(false);
+    if (cmd == APP_CMD_PAUSE) somPausa(true);
     if (cmd == APP_CMD_PAUSE && pronto) { salvarMundo(caminhoSave); if (U.scr == SC_GAME) U.scr = SC_PAUSE; }
     if (cmd == APP_CMD_TERM_WINDOW) { if (pronto) salvarMundo(caminhoSave); encerrar(t); }
 }
@@ -671,10 +676,10 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
         d.ultimoAcao = 0; d.quebrou = false; d.extra = 0; d.papel = P_NADA;
         d.papel = papelPara(t, x, y, &d.extra);
         if (d.papel == P_SLOT) sel = d.extra;
-        else if (d.papel == P_MAIS) t->inventario = true;
-        else if (d.papel == P_PAUSA) { U.scr = SC_PAUSE; salvarMundo(caminhoSave); soltaDedos(t); return 1; }
-        else if (d.papel == P_INV) { barra[sel] = INV[d.extra]; t->inventario = false; }
-        else if (d.papel == P_FECHAR) t->inventario = false;
+        else if (d.papel == P_MAIS) { t->inventario = true; somClique(); }
+        else if (d.papel == P_PAUSA) { somClique(); U.scr = SC_PAUSE; salvarMundo(caminhoSave); soltaDedos(t); return 1; }
+        else if (d.papel == P_INV) { barra[sel] = INV[d.extra]; t->inventario = false; somClique(); }
+        else if (d.papel == P_FECHAR) { t->inventario = false; somClique(); }
     } else if (acao == AMOTION_EVENT_ACTION_MOVE) {
         int n = AMotionEvent_getPointerCount(ev);
         for (int i = 0; i < n; i++) {
@@ -1039,12 +1044,14 @@ void android_main(android_app* app) {
     for (int i = 0; i < 10; i++) t.dedos[i].ativo = false;
     const char* dir = (app->activity && app->activity->internalDataPath) ? app->activity->internalDataPath : ".";
     uiIniciar(dir);
+    if (readAsset("sounds.bin", g_somDados) && !g_somDados.empty()) { somAtualizaVolumes(); somIniciar(&g_somDados[0], g_somDados.size()); }
     HK.jogar = hookJogar; HK.sairParaTitulo = hookSair; HK.teclado = hookTeclado;
     app->userData = &t;
     app->onAppCmd = comando;
     app->onInputEvent = entrada;
 
     double ultimo = agora(), ultimoSave = ultimo;
+    float distPasso = 0;
     for (;;) {
         int eventos;
         android_poll_source* fonte;
@@ -1073,7 +1080,19 @@ void android_main(android_app* app) {
                 if (segurando(&t, P_DIR)) jx += 1;
                 if (segurando(&t, P_ESQ)) jx -= 1;
                 if (jx != 0 && jy != 0) { jx *= 0.707f; jy *= 0.707f; }
+                float px0 = pos[0], pz0 = pos[2];
+                bool tinhaAgua = naAgua(0.4f);
                 fisica(dt, jx, jy, segurando(&t, P_PULO));
+                bool temAgua = naAgua(0.4f);
+                if (temAgua && !tinhaAgua) somTocar("random.splash", 0.5f, 1.0f, CAT_JOGADOR);
+                if (noChao && !temAgua) {
+                    distPasso += sqrtf((pos[0] - px0) * (pos[0] - px0) + (pos[2] - pz0) * (pos[2] - pz0));
+                    if (distPasso > 1.7f) {
+                        distPasso = 0;
+                        unsigned char sob = bloco((int)floorf(pos[0]), (int)floorf(pos[1] - 0.2f), (int)floorf(pos[2]));
+                        somBloco(sob, 0.35f, 0.9f + (rand() % 20) / 100.0f, CAT_JOGADOR);
+                    }
+                } else if (!noChao) distPasso = 0.8f;
 
                 // segurar o dedo parado na tela = quebrar bloco (repete enquanto segura)
                 for (int i = 0; i < 10; i++) {
