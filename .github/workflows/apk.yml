@@ -13,7 +13,7 @@ jobs:
           unzip -q ndk.zip -d "$HOME"
       - name: Baixar o codigo do projeto de PSP
         run: |
-          git clone -q https://github.com/Pencea-Flavius/Minecraft-PE-PSP psp
+          for i in 1 2 3 4 5; do rm -rf psp; git clone -q https://github.com/Pencea-Flavius/Minecraft-PE-PSP psp && break; sleep 10; done
           git -C psp checkout -q e73b2d734027f2c0dc5047ac2385ca490768071b
           mkdir -p shim/world/level/chunk
           for f in world/level/world.h world/level/chunk/chunk.h world/level/chunk/chunk_cache.h pspkernel.h pspthreadman.h; do
@@ -23,11 +23,12 @@ jobs:
         run: |
           curl -fsSLo jni/stb_image.h https://raw.githubusercontent.com/nothings/stb/21866938dc8288aec83f31bb02e655a0d3847cd7/stb_image.h
           D=psp/data/images
-          mkdir -p out/assets/gui/background out/assets/font out/assets/skins
+          mkdir -p out/assets/gui/background out/assets/font out/assets/skins out/assets/mob
           cp $D/gui/gui_game.png $D/gui/touchgui.png $D/gui/title.png $D/gui/default_world.png $D/gui/background.png out/assets/gui/
           cp $D/gui/background/panorama_*.png out/assets/gui/background/
           cp $D/font/default8.png out/assets/font/
           cp $D/skins/char.png out/assets/skins/
+          cp $D/mob/pig.png $D/mob/cow.png $D/mob/sheep.png $D/mob/sheep_fur.png $D/mob/chicken.png $D/mob/zombie.png $D/mob/creeper.png out/assets/mob/
           cp psp/data/splashes.txt psp/data/images/terrain.png psp/data/sound/sounds.bin out/assets/
       - name: Compilar e assinar
         run: |
