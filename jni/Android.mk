@@ -15,7 +15,7 @@ LOCAL_SRC_FILES := main.cpp stubs.cpp \
 
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/../shim $(LOCAL_PATH) $(LOCAL_PATH)/../psp/src
 LOCAL_CFLAGS := -O2 -march=armv6 -mfloat-abi=softfp -mfpu=vfp
-LOCAL_LDLIBS := -llog -landroid -lEGL -lGLESv1_CM
+LOCAL_LDLIBS := -llog -landroid -lEGL -lGLESv1_CM -lOpenSLES
 LOCAL_STATIC_LIBRARIES := android_native_app_glue
 include $(BUILD_SHARED_LIBRARY)
 
