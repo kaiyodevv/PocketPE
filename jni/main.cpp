@@ -563,8 +563,8 @@ static bool dentro(const Ret& r, float x, float y) {
 }
 
 static Ret rBotao(const Tela* t, int p) {
-    float H = (float)t->altura;
-    float passo = 0.12f * H, bs = 0.10f * H, m = 0.02f * H;
+    float H = (float)t->altura, k = optHudTam();
+    float passo = 0.12f * H * k, bs = 0.10f * H * k, m = 0.02f * H * k;
     float cx = m + 1.5f * passo, cy = H - m - 1.5f * passo;
     float x = cx, y = cy;
     if (p == P_CIMA) y -= passo;
@@ -576,8 +576,12 @@ static Ret rBotao(const Tela* t, int p) {
     return r;
 }
 static Ret rSlot(const Tela* t, int i) {   // 0..4 blocos, 5 = botao "..."
-    float H = (float)t->altura, sz = 0.105f * H;
-    Ret r = { (t->largura - 6 * sz) / 2 + i * sz, H - sz - 0.01f * H, sz, sz };
+    float H = (float)t->altura, W = (float)t->largura, sz = 0.105f * H * optHudTam();
+    float x0 = (W - 6 * sz) / 2;
+    float livre = rBotao(t, P_BAIXO).x + rBotao(t, P_BAIXO).w + 0.012f * H;   // nao encosta na seta de baixo
+    if (x0 < livre) x0 = livre;
+    if (x0 + 6 * sz > W) x0 = W - 6 * sz;
+    Ret r = { x0 + i * sz, H - sz - 0.01f * H, sz, sz };
     return r;
 }
 static Ret rPainel(const Tela* t) {
@@ -842,7 +846,8 @@ static void desenharHud(Tela* t) {
         quad(W / 2 - 1, H / 2 - 6, 2, 12, 1, 1, 1, 0.8f);
 
         // coracoes e armadura
-        float hs = 0.046f * H, ox = 0.015f * H, oy = 0.015f * H;
+        float kh = 1.0f + (optHudTam() - 1.0f) * 0.5f;
+        float hs = 0.046f * H * kh, ox = 0.015f * H, oy = 0.015f * H;
         if (modoAtual == 0) {
             float gs0 = g_mr, gs1 = g_mg, gs2 = g_mb;
             g_mr = g_mg = g_mb = 0.22f;                       // coracoes vazios (escuros)
@@ -858,7 +863,7 @@ static void desenharHud(Tela* t) {
                 texQuad(t->hud, ox + 10 * hs + hs + i * hs, oy, hs, hs, 9.0f / 32, 0, 18.0f / 32, 9.0f / 16);
         }
         {
-            float esc = H / 160.0f, ty = oy + (modoAtual == 0 ? hs + 3 : 0);
+            float esc = H / 160.0f * kh, ty = oy + (modoAtual == 0 ? hs + 3 : 0);
             char b[64];
             g_alfa = 1.0f;
             if (optMostraFps()) { snprintf(b, sizeof(b), "%d FPS", t->fps); txtRawSombra(ox, ty, b, 0xFFFFFFFFu, esc); ty += 10 * esc; }
