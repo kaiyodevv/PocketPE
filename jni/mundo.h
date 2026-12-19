@@ -102,7 +102,7 @@ static inline bool isLavaId(unsigned char id)  { return id == BLOCK_LAVA || id =
 static inline bool isLiquidId(unsigned char id){ return isWaterId(id) || isLavaId(id); }
 static inline bool isLeaf(unsigned char id)    { return id == BLOCK_LEAVES; }
 
-#define CHUNKS 12
+#define CHUNKS 9
 #define WORLD_W (CHUNKS * 16)
 #define WORLD_D (CHUNKS * 16)
 #define WORLD_H 128
