@@ -315,6 +315,10 @@ static void nascer() {
     pos[0] = WORLD_W / 2 + 0.5f; pos[1] = 100; pos[2] = WORLD_D / 2 + 0.5f;
 }
 
+static int modoAtual = 0;          // 0 sobrevivencia, 1 criativo
+static float g_alfa = 1.0f;        // opacidade da interface
+#include "mobs.h"
+
 // --- mirar, quebrar, colocar
 struct Alvo { bool ok; int x, y, z; int ax, ay, az; };
 
@@ -339,6 +343,7 @@ static Alvo mirar() {
 }
 
 static void quebrar() {
+    if (atacarMob()) return;
     Alvo a = mirar();
     if (!a.ok || mundo.blocos[a.x][a.z][a.y] == BLOCK_BEDROCK) return;
     somBloco(mundo.blocos[a.x][a.z][a.y], 0.6f, 0.8f, CAT_BLOCOS);
@@ -351,6 +356,7 @@ static void quebrar() {
 }
 
 static void colocar() {
+    if (atacarMob()) return;
     Alvo a = mirar();
     if (!a.ok || !dentroXZ(a.ax, a.az) || a.ay < 0 || a.ay >= WORLD_H) return;
     unsigned char atual = mundo.blocos[a.ax][a.az][a.ay];
@@ -365,8 +371,6 @@ static void colocar() {
 
 // --- salvar e carregar (arquivo pequeno: os blocos sao comprimidos em sequencias repetidas)
 static char caminhoSave[600] = "";
-static int modoAtual = 0;          // 0 sobrevivencia, 1 criativo
-static float g_alfa = 1.0f;        // opacidade da interface
 
 static bool salvarMundo(const char* caminho) {
     if (!caminho[0]) return false;
@@ -530,6 +534,7 @@ static void iniciar(android_app* app, Tela* t) {
 
     uiTela((float)largura, (float)altura);
     uiRecursos();
+    mobsRecursos();
     glClearColor(0.3f, 0.3f, 0.3f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     eglSwapBuffers(t->display, t->surface);
@@ -786,6 +791,12 @@ static void desenharHud(Tela* t) {
 
     g_alfa = 1.0f;
     if (optBrilho() > 0) quad(0, 0, W, H, 1, 1, 1, optBrilho() * 0.25f);
+    if (flashJog > 0 && modoAtual == 0) quad(0, 0, W, H, 0.85f, 0.05f, 0.05f, (flashJog / 0.45f) * 0.45f);
+    if (msgMorte > 0 && vidaJog <= 0) {
+        quad(0, 0, W, H, 0.5f, 0, 0, 0.55f);
+        float es = H / 80.0f; const char* tm = "You died!";
+        txtRawSombra(W / 2 - txtLarg(tm) * es / 2, H / 2 - 4 * es, tm, 0xFFFFFFFFu, es);
+    }
     if (optSemHud() && !t->inventario) goto fim_hud;
     g_alfa = 0.25f + 0.75f * optOpac();
 
@@ -797,8 +808,16 @@ static void desenharHud(Tela* t) {
         // coracoes e armadura
         float hs = 0.046f * H, ox = 0.015f * H, oy = 0.015f * H;
         if (modoAtual == 0) {
+            float gs0 = g_mr, gs1 = g_mg, gs2 = g_mb;
+            g_mr = g_mg = g_mb = 0.22f;                       // coracoes vazios (escuros)
             for (int i = 0; i < 10; i++)
                 texQuad(t->hud, ox + i * hs, oy, hs, hs, 0, 0, 9.0f / 32, 9.0f / 16);
+            g_mr = gs0; g_mg = gs1; g_mb = gs2;
+            int vi = (int)ceilf(vidaJog);
+            for (int i = 0; i < 10; i++) {
+                if (vi >= 2 * i + 2) texQuad(t->hud, ox + i * hs, oy, hs, hs, 0, 0, 9.0f / 32, 9.0f / 16);
+                else if (vi == 2 * i + 1) texQuad(t->hud, ox + i * hs, oy, hs / 2, hs, 0, 0, 4.5f / 32, 9.0f / 16);
+            }
             for (int i = 0; i < 10; i++)
                 texQuad(t->hud, ox + 10 * hs + hs + i * hs, oy, hs, hs, 9.0f / 32, 0, 18.0f / 32, 9.0f / 16);
         }
@@ -938,6 +957,10 @@ static void desenhar(Tela* t, bool comHud) {
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)m.size());
         }
 
+    // criaturas
+    mobsDesenhar();
+    glBindTexture(GL_TEXTURE_2D, t->atlas);
+
     // agua: translucida, desenhada depois do resto
     glDisable(GL_ALPHA_TEST);
     glEnable(GL_BLEND);
@@ -1024,6 +1047,8 @@ static void abrirMundo(Tela* t) {
         vy = 0; yaw = 0; pitch = 0;
     }
     construirTudo();
+    vidaJog = 20.0f; yTopoQueda = pos[1];
+    mobsIniciar();
     pronto = true;
     sujo = true;
     salvarMundo(caminhoSave);
@@ -1082,7 +1107,15 @@ void android_main(android_app* app) {
                 if (jx != 0 && jy != 0) { jx *= 0.707f; jy *= 0.707f; }
                 float px0 = pos[0], pz0 = pos[2];
                 bool tinhaAgua = naAgua(0.4f);
-                fisica(dt, jx, jy, segurando(&t, P_PULO));
+                if (vidaJog <= 0) { jx = jy = 0; }   // morto: nao anda
+                fisica(dt, jx, jy, vidaJog > 0 && segurando(&t, P_PULO));
+                if (kbJx != 0 || kbJz != 0) {
+                    moverEixo(0, kbJx * dt); moverEixo(2, kbJz * dt);
+                    float ek = 1.0f - 8.0f * dt; if (ek < 0) ek = 0;
+                    kbJx *= ek; kbJz *= ek;
+                    if (fabsf(kbJx) < 0.05f) kbJx = 0;
+                    if (fabsf(kbJz) < 0.05f) kbJz = 0;
+                }
                 bool temAgua = naAgua(0.4f);
                 if (temAgua && !tinhaAgua) somTocar("random.splash", 0.5f, 1.0f, CAT_JOGADOR);
                 if (noChao && !temAgua) {
@@ -1105,6 +1138,21 @@ void android_main(android_app* app) {
                     }
                 }
             }
+            // queda: dano se cair de mais de 3 blocos
+            if (modoAtual == 0 && vidaJog > 0) {
+                if (naAgua(0.4f)) yTopoQueda = pos[1];
+                else if (noChao) {
+                    float q = yTopoQueda - pos[1];
+                    if (q > 3.2f) {
+                        float dm = floorf(q - 3.0f);
+                        somTocar(dm >= 4 ? "damage.fallbig" : "damage.fallsmall", 0.8f, 1.0f, CAT_JOGADOR);
+                        jogInv = 0;
+                        jogadorDano(dm, pos[0], pos[2], false);
+                    }
+                    yTopoQueda = pos[1];
+                } else if (pos[1] > yTopoQueda) yTopoQueda = pos[1];
+            }
+            mobsAtualizar(dt);
             desenhar(&t, true);
             eglSwapBuffers(t.display, t.surface);
             if (optFps30()) {
