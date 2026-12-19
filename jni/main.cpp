@@ -1089,7 +1089,15 @@ static void desenhar(Tela* t, bool comHud) {
         glFogf(GL_FOG_START, 0.0f);
         glFogf(GL_FOG_END, 18.0f);
         glFogfv(GL_FOG_COLOR, mar);
-    } else glDisable(GL_FOG);
+    } else {   // neblina de distancia: esconde os pedacos do mapa que aparecem ao longe
+        static const float limF[4] = { 24, 40, 64, 120 };
+        float fim = limF[optDist()];
+        glEnable(GL_FOG);
+        glFogf(GL_FOG_MODE, GL_LINEAR);
+        glFogf(GL_FOG_START, fim * 0.55f);
+        glFogf(GL_FOG_END, fim);
+        glFogfv(GL_FOG_COLOR, ceu);
+    }
 
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
