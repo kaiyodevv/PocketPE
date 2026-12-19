@@ -442,6 +442,8 @@ struct Dedo {
     bool quebrou;
 };
 
+static Tx g_gui2, g_blk;   // interface: barra de blocos e icones 3D (enviados pelo usuario)
+
 struct Tela {
     EGLDisplay display;
     EGLSurface surface;
@@ -535,6 +537,8 @@ static void iniciar(android_app* app, Tela* t) {
     uiTela((float)largura, (float)altura);
     uiRecursos();
     mobsRecursos();
+    txLoad(g_gui2, "hud/gui2.png");
+    txLoad(g_blk, "hud/gui_blocks.png");
     glClearColor(0.3f, 0.3f, 0.3f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     eglSwapBuffers(t->display, t->surface);
@@ -758,7 +762,38 @@ static void texQuad(GLuint tex, float x, float y, float w, float h,
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     glDisable(GL_TEXTURE_2D);
 }
+// imagens da interface enviadas pelo usuario (gui2.png = barra de blocos, gui_blocks.png = icones 3D)
+static void sprite(const Tx& T, float x, float y, float w, float h, float sx, float sy, float sw, float sh) {
+    texQuad(T.id, x, y, w, h, (sx + 0.4f) / T.w, (sy + 0.4f) / T.h, (sx + sw - 0.4f) / T.w, (sy + sh - 0.4f) / T.h);
+}
+
+// posicao do icone do bloco em gui_blocks.png (celulas de 48x48, 10 por linha); -1 = sem icone
+static int idxIcone(unsigned char id) {
+    switch (id) {
+        case BLOCK_GRASS: return 9;
+        case BLOCK_DIRT: return 8;
+        case BLOCK_STONE: return 7;
+        case BLOCK_SAND: return 14;
+        case BLOCK_SANDSTONE: return 11;
+        case BLOCK_GRAVEL: return 15;
+        case BLOCK_LOG: return 16;
+        case BLOCK_LEAVES: return 79;
+        case BLOCK_SNOW_BLOCK: return 48;
+        case BLOCK_ICE: return 49;
+        case BLOCK_CACTUS: return 77;
+        case BLOCK_ORE_COAL: return 37;
+        default: return -1;
+    }
+}
+
 static void iconeBloco(const Tela* t, unsigned char id, const Ret& r, float margem) {
+    int ix = idxIcone(id);
+    if (ix >= 0 && g_blk.id) {
+        float c = (float)(ix % 10), l = (float)(ix / 10);
+        float s = r.w - 2 * margem, w = s * 44.0f / 48.0f;
+        sprite(g_blk, r.x + margem + (s - w) / 2, r.y + margem, w, s, c * 48 + 3, l * 48, 44, 48);
+        return;
+    }
     unsigned cor; int tile = textura(id, 0, false, &cor);
     if (id == BLOCK_GRASS) cor = 0xFFFFFFFFu;
     if (id == BLOCK_LEAVES) { tile = 53; cor = 0xFF18B548u; }
@@ -833,10 +868,19 @@ static void desenharHud(Tela* t) {
             g_alfa = 0.25f + 0.75f * optOpac();
         }
 
-        // setas
+        // setas (imagem original do Minecraft PE: touchgui.png)
         for (int p = P_CIMA; p <= P_PULO; p++) {
             Ret r = rBotao(t, p);
             bool press = segurando(t, p);
+            if (U.touch.id) {
+                static const float SX[5] = { 2, 54, 28, 80, 108 };   // cima, baixo, esq, dir, pulo
+                static const float SY[5] = { 109, 109, 109, 109, 111 };
+                static const float SW[5] = { 22, 22, 22, 22, 18 };
+                g_mr = g_mg = g_mb = press ? 0.6f : 1.0f;
+                sprite(U.touch, r.x, r.y, r.w, r.h, SX[p - P_CIMA], SY[p - P_CIMA], SW[p - P_CIMA], SW[p - P_CIMA]);
+                g_mr = g_mg = g_mb = 1;
+                continue;
+            }
             quad(r.x, r.y, r.w, r.h, 0.55f, 0.55f, 0.55f, press ? 0.75f : 0.45f);
             moldura(r, 1, 0.8f, 0.8f, 0.8f, 0.55f);
             float cx = r.x + r.w / 2, cy = r.y + r.h / 2, q = r.w * 0.28f;
@@ -854,24 +898,44 @@ static void desenharHud(Tela* t) {
         // pausa
         {
             Ret r = rBotao(t, P_PAUSA);
+            if (U.touch.id) {
+                g_mr = g_mg = g_mb = segurando(t, P_PAUSA) ? 0.6f : 1.0f;
+                sprite(U.touch, r.x, r.y, r.w, r.h, 202, 66, 15, 15);
+                g_mr = g_mg = g_mb = 1;
+            } else {
             quad(r.x, r.y, r.w, r.h, 0.55f, 0.55f, 0.55f, 0.45f);
             moldura(r, 1, 0.8f, 0.8f, 0.8f, 0.55f);
             quad(r.x + r.w * 0.3f, r.y + r.h * 0.25f, r.w * 0.14f, r.h * 0.5f, 0.9f, 0.9f, 0.9f, 0.9f);
             quad(r.x + r.w * 0.56f, r.y + r.h * 0.25f, r.w * 0.14f, r.h * 0.5f, 0.9f, 0.9f, 0.9f, 0.9f);
-        }
-        // barra de blocos
-        for (int i = 0; i < 6; i++) {
-            Ret r = rSlot(t, i);
-            quad(r.x, r.y, r.w, r.h, 0.05f, 0.05f, 0.05f, 0.6f);
-            moldura(r, 1, 0.45f, 0.45f, 0.45f, 0.9f);
-            if (i < 5) iconeBloco(t, barra[i], r, r.w * 0.17f);
-            else {
-                float d = r.w * 0.12f, cy = r.y + r.h / 2 - d / 2;
-                for (int j = 0; j < 3; j++) quad(r.x + r.w * 0.2f + j * r.w * 0.26f, cy, d, d, 0.9f, 0.9f, 0.9f, 1);
             }
         }
-        Ret s = rSlot(t, sel);
-        moldura(s, 2, 1, 1, 1, 1);
+        // barra de blocos
+        {
+            Ret r0 = rSlot(t, 0);
+            float pitchS = r0.w;
+            if (g_gui2.id) {
+                sprite(g_gui2, r0.x, r0.y, pitchS * 6 * 122.0f / 120.0f, r0.h, 0, 0, 122, 22);
+            } else {
+                for (int i = 0; i < 6; i++) {
+                    Ret r = rSlot(t, i);
+                    quad(r.x, r.y, r.w, r.h, 0.05f, 0.05f, 0.05f, 0.6f);
+                    moldura(r, 1, 0.45f, 0.45f, 0.45f, 0.9f);
+                }
+            }
+            for (int i = 0; i < 6; i++) {
+                Ret r = rSlot(t, i);
+                if (i < 5) iconeBloco(t, barra[i], r, r.w * 0.14f);
+                else {
+                    float d = r.w * 0.1f, cy = r.y + r.h / 2 - d / 2;
+                    for (int j = 0; j < 3; j++) quad(r.x + r.w * 0.22f + j * r.w * 0.24f, cy, d, d, 0.9f, 0.9f, 0.9f, 1);
+                }
+            }
+            Ret s = rSlot(t, sel);
+            if (g_gui2.id) {
+                float e = s.w * 0.1f;
+                sprite(U.touch.id ? U.touch : g_gui2, s.x - e, s.y - e, s.w + 2 * e, s.h + 2 * e, 0, 22, 24, 24);
+            } else moldura(s, 2, 1, 1, 1, 1);
+        }
     } else {
         quad(0, 0, W, H, 0, 0, 0, 0.6f);
         Ret p = rPainel(t);
@@ -879,9 +943,13 @@ static void desenharHud(Tela* t) {
         moldura(p, 2, 0.6f, 0.6f, 0.6f, 1);
         for (int i = 0; i < NINV; i++) {
             Ret r = rInvItem(t, i);
-            quad(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0.1f, 0.1f, 0.1f, 0.8f);
-            iconeBloco(t, INV[i], r, r.w * 0.2f);
-            if (INV[i] == barra[sel]) moldura(r, 2, 1, 1, 1, 1);
+            if (g_gui2.id) sprite(g_gui2, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0, 0, 22, 22);
+            else quad(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0.1f, 0.1f, 0.1f, 0.8f);
+            iconeBloco(t, INV[i], r, r.w * 0.16f);
+            if (INV[i] == barra[sel]) {
+                if (g_gui2.id) { float e = r.w * 0.08f; sprite(U.touch.id ? U.touch : g_gui2, r.x - e, r.y - e, r.w + 2 * e, r.h + 2 * e, 0, 22, 24, 24); }
+                else moldura(r, 2, 1, 1, 1, 1);
+            }
         }
         Ret f = rFechar(t);
         quad(f.x, f.y, f.w, f.h, 0.75f, 0.2f, 0.2f, 0.9f);
