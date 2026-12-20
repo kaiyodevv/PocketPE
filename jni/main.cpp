@@ -337,6 +337,24 @@ static bool naAgua(float altura) {
     return isLiquidId(bloco((int)floorf(pos[0]), (int)floorf(pos[1] + altura), (int)floorf(pos[2])));
 }
 
+// --- ciclo de dia e noite (g_dia: 0..1; 0.25 = meio-dia, 0.75 = meia-noite; 1200 s por dia)
+static float g_dia = 0.22f;
+static float alturaSol() { return sinf(g_dia * 2.0f * PI); }
+static float luzDia() {   // 1 = dia claro, 0 = noite
+    float l = (alturaSol() + 0.15f) / 0.45f;
+    return l < 0 ? 0.0f : (l > 1 ? 1.0f : l);
+}
+static void corCeu(float* c) {
+    float l = luzDia(), s = alturaSol();
+    static const float dia[3] = { 0.5f, 0.7f, 1.0f }, noite[3] = { 0.02f, 0.03f, 0.09f }, por[3] = { 1.0f, 0.55f, 0.3f };
+    float w = 1.0f - fabsf(s) / 0.22f; if (w < 0) w = 0;
+    w *= 0.55f;
+    for (int i = 0; i < 3; i++) {
+        float v = noite[i] + (dia[i] - noite[i]) * l;
+        c[i] = v + (por[i] - v) * w;
+    }
+    c[3] = 1.0f;
+}
 static float g_bobFase = 0, g_bobAmt = 0;   // balanco da camera ao andar (View Bobbing)
 static float g_jwp = 0, g_jws = 0;            // animacao das pernas do personagem (terceira pessoa)
 static int g_tp = 0;                          // 0 primeira pessoa, 1 camera atras, 2 camera na frente
@@ -1474,10 +1492,78 @@ static void nuvensDesenhar() {
     glEnable(GL_FOG);
 }
 
+// sol, lua e estrelas (desenhados so com a rotacao da camera, bem longe)
+static void ceuDesenhar() {
+    static float estr[90][3];
+    static bool ini = false;
+    if (!ini) {
+        ini = true;
+        unsigned r = 12345u;
+        for (int i = 0; i < 90; i++) {
+            float v[3];
+            for (int k = 0; k < 3; k++) { r = r * 1103515245u + 12345u; v[k] = ((r >> 16) & 0x7FFF) / 16383.5f - 1.0f; }
+            float n = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); if (n < 0.2f) { v[0] = 1; v[1] = 0; v[2] = 0; n = 1; }
+            for (int k = 0; k < 3; k++) estr[i][k] = v[k] / n * 90.0f;
+        }
+    }
+    glDisable(GL_FOG); glDisable(GL_TEXTURE_2D); glDisable(GL_CULL_FACE); glDisable(GL_ALPHA_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY); glDisableClientState(GL_COLOR_ARRAY);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glPushMatrix();
+    glRotatef(g_dia * 360.0f, 0, 0, 1);
+    float noite = 1.0f - luzDia();
+    if (noite > 0.05f) {
+        glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glColor4f(1, 1, 1, noite);
+        glPointSize(2.0f);
+        glVertexPointer(3, GL_FLOAT, 0, &estr[0][0]);
+        glDrawArrays(GL_POINTS, 0, 90);
+        glDisable(GL_BLEND);
+    }
+    static const float sq[4][3] = { { 100, -1, -1 }, { 100, 1, -1 }, { 100, -1, 1 }, { 100, 1, 1 } };
+    for (int astro = 0; astro < 2; astro++) {
+        float r = astro == 0 ? 14.0f : 10.0f, sg = astro == 0 ? 1.0f : -1.0f;
+        float q[12];
+        for (int i = 0; i < 4; i++) { q[i * 3] = sq[i][0] * sg; q[i * 3 + 1] = sq[i][1] * r; q[i * 3 + 2] = sq[i][2] * r; }
+        if (astro == 0) glColor4f(1.0f, 0.95f, 0.6f, 1.0f); else glColor4f(0.85f, 0.88f, 0.95f, 1.0f);
+        glVertexPointer(3, GL_FLOAT, 0, q);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    glPopMatrix();
+    glColor4f(1, 1, 1, 1);
+    glEnable(GL_FOG);
+}
+
+// escurece a tela de noite (cobre o mundo todo com um azul escuro transparente)
+static void noiteDesenhar() {
+    float a = (1.0f - luzDia()) * 0.62f;
+    if (a < 0.01f) return;
+    glDisable(GL_FOG); glDisable(GL_TEXTURE_2D); glDisable(GL_CULL_FACE); glDisable(GL_ALPHA_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY); glDisableClientState(GL_COLOR_ARRAY);
+    glEnableClientState(GL_VERTEX_ARRAY);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glColor4f(0.02f, 0.03f, 0.12f, a);
+    static const float q[8] = { -1, -1, 1, -1, -1, 1, 1, 1 };
+    glVertexPointer(2, GL_FLOAT, 0, q);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisable(GL_BLEND);
+    glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+    glColor4f(1, 1, 1, 1);
+    glEnable(GL_DEPTH_TEST); glEnable(GL_CULL_FACE); glEnable(GL_TEXTURE_2D);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY); glEnableClientState(GL_COLOR_ARRAY);
+    glEnable(GL_FOG);
+}
+
 static void desenhar(Tela* t, bool comHud) {
     float olhoY = pos[1] + ALTURA_OLHOS;
     bool sub = isLiquidId(bloco((int)floorf(pos[0]), (int)floorf(olhoY), (int)floorf(pos[2])));
-    float ceu[4] = { 0.5f, 0.7f, 1.0f, 1.0f };
+    float ceu[4]; corCeu(ceu);
     float mar[4] = { 0.08f, 0.2f, 0.55f, 1.0f };
     const float* cl = sub ? mar : ceu;
     glClearColor(cl[0], cl[1], cl[2], 1.0f);
@@ -1521,6 +1607,7 @@ static void desenhar(Tela* t, bool comHud) {
     }
     glRotatef(-camPitch, 1, 0, 0);
     glRotatef(camYaw, 0, 1, 0);
+    if (!sub) ceuDesenhar();
     glTranslatef(-cam[0], -cam[1], -cam[2]);
 
     glEnable(GL_DEPTH_TEST);
@@ -1584,6 +1671,7 @@ static void desenhar(Tela* t, bool comHud) {
     glDisable(GL_BLEND);
     diagMarca(25);
     if (!sub) nuvensDesenhar();
+    noiteDesenhar();
     diagMarca(26);
 
     // rachaduras no bloco que esta sendo quebrado
@@ -1713,6 +1801,7 @@ static void abrirMundo(Tela* t) {
     receitasIniciar();
     diagMarca(4);
     mobsIniciar();
+    g_dia = 0.22f;
     diagMarca(5);
     g_progresso = 0; g_telaCarga = 0;
     pronto = true;
@@ -1831,6 +1920,7 @@ void android_main(android_app* app) {
             diagMarca(13);
             dropsAtualizar(dt);
             particulasAtualizar(dt);
+            g_dia += dt / 1200.0f; if (g_dia >= 1.0f) g_dia -= 1.0f;
             diagMarca(14);
             if (g_suaveVal != (optSuave() ? 1 : 0)) { g_diagAtivo = true; g_diagQuadros = 0; construirTudo(); }   // Smooth Lighting foi ligado/desligado
             desenhar(&t, true);
