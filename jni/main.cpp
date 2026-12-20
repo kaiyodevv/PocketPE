@@ -208,7 +208,8 @@ static void construirChunk(int cx, int cz) {
     std::vector<Vertice>& ma = malhaAgua[cx][cz];
     m.clear(); ma.clear();
     bool suave = optSuave();
-    for (int lx = 0; lx < 16; lx++)
+    for (int lx = 0; lx < 16; lx++) {
+        if (cx == 0 && cz == 0) diagMarca(300 + lx);
         for (int lz = 0; lz < 16; lz++) {
             int x = cx * 16 + lx, z = cz * 16 + lz;
             int topo = WORLD_H - 1;
@@ -244,6 +245,8 @@ static void construirChunk(int cx, int cz) {
                 }
             }
         }
+    }
+    if (cx == 0 && cz == 0) diagMarca(340);
 }
 
 
