@@ -443,6 +443,7 @@ static const Linha L_CTRL[] = {
     { "Auto Jump", 0, 'b', OFFON, 2, 0, 0, 1 },
     { "Classic Item Pick", 0, 'b', OFFON, 2, 0, 0, 1 },
     { "Crosshair", 0, 'c', { "Cross", "Circle" }, 2, 0, 0, 0 },
+    { "Jump Button", 0, 'c', { "Center", "Right" }, 2, 0, 0, 0 },
 };
 static const Linha L_GFX[] = {
     { "View Distance", "Graphics", 'c', { "Tiny", "Short", "Normal", "Far" }, 4, 0, 0, 2 },
@@ -505,6 +506,7 @@ static bool  optSemHud()    { return g_opt[0][8] != 0; }
 static float optOpac()      { return g_opt[0][10] / 10.0f; }
 static float optHudTam()    { static const float k[4] = { 1.0f, 1.15f, 1.3f, 1.5f }; return k[g_opt[0][11] & 3]; }
 static bool  optCirculo()   { return g_opt[1][3] != 0; }
+static bool  optPuloDireita() { return g_opt[1][4] != 0; }
 static bool  optBarraTopo() { return g_opt[0][4] != 0; }
 static int   optTerceira()  { return g_opt[0][1]; }                      // 0 off, 1 atras, 2 na frente
 static bool  optAnimaPers() { return g_opt[0][9] != 0; }
