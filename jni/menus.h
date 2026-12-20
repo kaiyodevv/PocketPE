@@ -392,26 +392,19 @@ static const Linha L_GAME[] = {
 };
 static const Linha L_CTRL[] = {
     { "Sensitivity", "Input", 'p', { 0 }, 21, 0, 10, 10 },
-    { "Dead Zone", 0, 'p', { 0 }, 11, 0, 5, 4 },
     { "Auto Jump", 0, 'b', OFFON, 2, 0, 0, 1 },
-    { "Japanese Layout", 0, 'b', OFFON, 2, 0, 0, 0 },
-    { "Classic Item Pick", 0, 'b', OFFON, 2, 0, 0, 0 },
-    { "Control Scheme", 0, 'o', { "Layout 1" }, 1, 0, 0, 0 },
+    { "Classic Item Pick", 0, 'b', OFFON, 2, 0, 0, 1 },
     { "Crosshair", 0, 'c', { "Cross", "Circle" }, 2, 0, 0, 0 },
 };
 static const Linha L_GFX[] = {
     { "View Distance", "Graphics", 'c', { "Tiny", "Short", "Normal", "Far" }, 4, 0, 0, 2 },
-    { "Clouds", 0, 'c', { "Off", "Fast", "Fancy" }, 3, 0, 0, 1 },
+    { "Clouds", 0, 'c', { "Off", "Fast", "Fancy" }, 3, 0, 0, 0 },
     { "Leaves", 0, 'c', { "Off", "Fast", "Fancy" }, 3, 0, 0, 0 },
     { "View Bobbing", 0, 'b', OFFON, 2, 0, 0, 1 },
-    { "Animate Textures", 0, 'b', OFFON, 2, 0, 0, 1 },
     { "Particles", 0, 'b', OFFON, 2, 0, 0, 1 },
-    { "Smooth Lighting", 0, 'b', OFFON, 2, 0, 0, 1 },
+    { "Smooth Lighting", 0, 'b', OFFON, 2, 0, 0, 0 },
     { "Brightness", 0, 'p', { 0 }, 11, 0, 10, 0 },
     { "30 FPS Cap", 0, 'b', OFFON, 2, 0, 0, 0 },
-    { "Mipmapping", "Experimental", 'b', OFFON, 2, 0, 0, 1 },
-    { "Dithering", 0, 'b', OFFON, 2, 0, 0, 0 },
-    { "Bedrock Fog", 0, 'b', OFFON, 2, 0, 0, 0 },
 };
 static const Linha L_AUDIO[] = {
     { "Master", "Audio", 'p', { 0 }, 11, 0, 10, 10 },
@@ -438,7 +431,7 @@ static void optSalvar() {
     char p[600]; snprintf(p, sizeof(p), "%s/options.dat", g_dir);
     FILE* f = fopen(p, "wb"); if (!f) return;
     unsigned char b[1 + 64];
-    b[0] = 'O';
+    b[0] = 'P';
     for (int c = 0; c < 4; c++) for (int i = 0; i < 16; i++) b[1 + c * 16 + i] = (unsigned char)g_opt[c][i];
     fwrite(b, 1, sizeof(b), f); fclose(f);
 }
@@ -447,7 +440,7 @@ static void optCarregar() {
     char p[600]; snprintf(p, sizeof(p), "%s/options.dat", g_dir);
     FILE* f = fopen(p, "rb"); if (!f) return;
     unsigned char b[1 + 64];
-    if (fread(b, 1, sizeof(b), f) == sizeof(b) && b[0] == 'O')
+    if (fread(b, 1, sizeof(b), f) == sizeof(b) && b[0] == 'P')
         for (int c = 0; c < 4; c++) for (int i = 0; i < CATN[c]; i++) {
             int v = b[1 + c * 16 + i];
             if (v < CATL[c][i].n) g_opt[c][i] = v;
@@ -463,10 +456,19 @@ static bool  optContorno()  { return g_opt[0][7] != 0; }
 static bool  optSemHud()    { return g_opt[0][8] != 0; }
 static float optOpac()      { return g_opt[0][10] / 10.0f; }
 static float optHudTam()    { static const float k[4] = { 1.0f, 1.15f, 1.3f, 1.5f }; return k[g_opt[0][11] & 3]; }
-static bool  optCirculo()   { return g_opt[1][6] != 0; }
+static bool  optCirculo()   { return g_opt[1][3] != 0; }
+static bool  optBarraTopo() { return g_opt[0][4] != 0; }
+static int   optTerceira()  { return g_opt[0][1]; }                      // 0 off, 1 atras, 2 na frente
+static bool  optAnimaPers() { return g_opt[0][9] != 0; }
+static bool  optAutoPulo()  { return g_opt[1][1] != 0; }
+static bool  optItemClassico() { return g_opt[1][2] != 0; }
+static int   optNuvens()    { return g_opt[2][1]; }                      // 0 off, 1 rapida, 2 bonita
+static bool  optBalanco()   { return g_opt[2][3] != 0; }
+static bool  optParticulas(){ return g_opt[2][4] != 0; }
+static bool  optSuave()     { return g_opt[2][5] != 0; }
 static int   optDist()      { return g_opt[2][0]; }                      // 0 tiny .. 3 far
-static float optBrilho()    { return g_opt[2][7] / 10.0f; }
-static bool  optFps30()     { return g_opt[2][8] != 0; }
+static float optBrilho()    { return g_opt[2][6] / 10.0f; }
+static bool  optFps30()     { return g_opt[2][7] != 0; }
 static int   optAutoSave()  { static const int s[5] = { 0, 300, 900, 1200, 1800 }; return s[g_opt[0][2]]; }
 
 // ---------------------------------------------------------------- lista de mundos
