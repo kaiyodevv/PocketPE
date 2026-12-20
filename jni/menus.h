@@ -110,18 +110,20 @@ static char g_dir[500] = "";
 
 // ---- diagnostico de travamentos: guarda "em que passo estava" e mostra no titulo na proxima vez
 #include <signal.h>
+#include <malloc.h>
 static char g_diagTexto[100] = "";
 static volatile int g_passo = 0;
 static bool g_diagAtivo = false;
 static int g_diagQuadros = 0;
 static char g_diagArq[560] = "";
+static int diagHeapKB() { struct mallinfo mi = mallinfo(); return (int)(mi.uordblks / 1024); }
 static void diagMarca(int p) {
     g_passo = p;
-    if (g_diagAtivo && g_diagArq[0]) { FILE* f = fopen(g_diagArq, "w"); if (f) { fprintf(f, "%d 0", p); fclose(f); } }
+    if (g_diagAtivo && g_diagArq[0]) { FILE* f = fopen(g_diagArq, "w"); if (f) { fprintf(f, "%d 0 0 %d", p, diagHeapKB()); fclose(f); } }
 }
-static void diagSinal(int s) {
+static void diagSinal(int s, siginfo_t* si, void*) {
     FILE* f = fopen(g_diagArq, "w");
-    if (f) { fprintf(f, "%d %d", (int)g_passo, s); fclose(f); }
+    if (f) { fprintf(f, "%d %d %lx %d", (int)g_passo, s, si ? (unsigned long)si->si_addr : 0UL, diagHeapKB()); fclose(f); }
     signal(s, SIG_DFL);
     raise(s);
 }
@@ -130,13 +132,15 @@ static void diagIniciar() {
     snprintf(g_diagArq, sizeof(g_diagArq), "%s/diag.txt", g_dir);
     FILE* f = fopen(g_diagArq, "r");
     if (f) {
-        int p = 0, s = 0;
-        if (fscanf(f, "%d %d", &p, &s) == 2) snprintf(g_diagTexto, sizeof(g_diagTexto), "Last crash: step %d signal %d", p, s);
+        int p = 0, s = 0, kb = 0; unsigned long ad = 0;
+        if (fscanf(f, "%d %d %lx %d", &p, &s, &ad, &kb) >= 2) snprintf(g_diagTexto, sizeof(g_diagTexto), "Crash step %d sig %d addr %lx mem %dK", p, s, ad, kb);
         fclose(f);
         remove(g_diagArq);
     }
-    signal(SIGSEGV, diagSinal); signal(SIGABRT, diagSinal); signal(SIGBUS, diagSinal);
-    signal(SIGFPE, diagSinal); signal(SIGILL, diagSinal);
+    struct sigaction sa; memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = diagSinal; sa.sa_flags = SA_SIGINFO | SA_RESETHAND;
+    sigaction(SIGSEGV, &sa, 0); sigaction(SIGABRT, &sa, 0); sigaction(SIGBUS, &sa, 0);
+    sigaction(SIGFPE, &sa, 0); sigaction(SIGILL, &sa, 0);
 }
 static const char* NOME_JOGADOR = "Kaiozinn_";
 
