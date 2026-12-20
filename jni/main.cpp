@@ -1485,6 +1485,7 @@ static void desenhar(Tela* t, bool comHud) {
 
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
+    diagMarca(20);
     g_tp = optTerceira();
     float cam[3] = { pos[0], olhoY, pos[2] }, camYaw = yaw, camPitch = pitch;
     if (g_tp) {   // camera atras (1) ou na frente (2); para antes de entrar em um bloco
@@ -1539,11 +1540,15 @@ static void desenhar(Tela* t, bool comHud) {
         }
 
     // itens soltos e criaturas
+    diagMarca(21);
     dropsDesenhar(t->atlas);
+    diagMarca(22);
     mobsDesenhar();
+    diagMarca(23);
     if (g_tp && comHud) jogadorDesenhar();
     glBindTexture(GL_TEXTURE_2D, t->atlas);
     particulasDesenhar();
+    diagMarca(24);
 
     // agua: translucida, desenhada depois do resto
     glDisable(GL_ALPHA_TEST);
@@ -1563,7 +1568,9 @@ static void desenhar(Tela* t, bool comHud) {
         }
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
+    diagMarca(25);
     if (!sub) nuvensDesenhar();
+    diagMarca(26);
 
     // rachaduras no bloco que esta sendo quebrado
     if (g_mProg > 0.03f && g_mx >= 0 && sobrevivencia() && comHud) {
@@ -1616,7 +1623,9 @@ static void desenhar(Tela* t, bool comHud) {
         glDrawArrays(GL_LINES, 0, 24);
     }
 
+    diagMarca(27);
     if (comHud) desenharHud(t);
+    diagMarca(28);
 
     t->quadros++;
     double decorrido = agora() - t->inicio;
@@ -1657,6 +1666,7 @@ static void telaCarga(float f) {   // fundo, texto e barra verde de progresso
 }
 
 static void abrirMundo(Tela* t) {
+    g_diagAtivo = true; g_diagQuadros = 0; diagMarca(1);
     g_telaCarga = t;
     g_progresso = telaCarga;
     telaCarga(0.0f);
@@ -1679,16 +1689,22 @@ static void abrirMundo(Tela* t) {
         nascer();
         vy = 0; yaw = 0; pitch = 0;
     }
+    diagMarca(2);
     construirTudo();
+    diagMarca(3);
     vidaJog = 20.0f; yTopoQueda = pos[1];
     telaCarga(0.99f);
     receitasIniciar();
+    diagMarca(4);
     mobsIniciar();
+    diagMarca(5);
     g_progresso = 0; g_telaCarga = 0;
     pronto = true;
     sujo = true;
+    diagMarca(6);
     salvarMundo(caminhoSave);
     sujo = false;
+    diagMarca(7);
     soltaDedos(t);
     t->fps = 0; t->quadros = 0; t->inicio = agora();
     U.scr = SC_GAME;
@@ -1744,7 +1760,9 @@ void android_main(android_app* app) {
                 float px0 = pos[0], pz0 = pos[2];
                 bool tinhaAgua = naAgua(0.4f);
                 if (vidaJog <= 0) { jx = jy = 0; }   // morto: nao anda
+                diagMarca(10);
                 fisica(dt, jx, jy, vidaJog > 0 && segurando(&t, P_PULO));
+                diagMarca(11);
                 if (kbJx != 0 || kbJz != 0) {
                     moverEixo(0, kbJx * dt); moverEixo(2, kbJz * dt);
                     float ek = 1.0f - 8.0f * dt; if (ek < 0) ek = 0;
@@ -1792,11 +1810,16 @@ void android_main(android_app* app) {
                     yTopoQueda = pos[1];
                 } else if (pos[1] > yTopoQueda) yTopoQueda = pos[1];
             }
+            diagMarca(12);
             mobsAtualizar(dt);
+            diagMarca(13);
             dropsAtualizar(dt);
             particulasAtualizar(dt);
+            diagMarca(14);
             if (g_suaveVal != (optSuave() ? 1 : 0)) construirTudo();   // Smooth Lighting foi ligado/desligado
             desenhar(&t, true);
+            diagMarca(30);
+            if (g_diagAtivo && ++g_diagQuadros >= 5) diagFim();
             eglSwapBuffers(t.display, t.surface);
             if (optFps30()) {
                 double gasto = agora() - n;
