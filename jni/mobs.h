@@ -465,7 +465,7 @@ static void mobsAtualizar(float dt) {
     }
 
     // novos mobs
-    bool hostis = modoAtual == 0 && dificuldade() > 0 && vidaJog > 0;
+    bool hostis = modoAtual == 0 && dificuldade() > 0 && vidaJog > 0 && luzDia() < 0.6f;   // so de noite
     int maxH = dificuldade() == 1 ? 2 : dificuldade() == 2 ? 3 : 4;
     g_tSpawnH -= dt; g_tSpawnA -= dt;
     if (g_tSpawnH <= 0) {
@@ -491,7 +491,7 @@ static void mobsAtualizar(float dt) {
         Mob& m = g_mob[i];
         if (!m.vivo || !MI[m.tipo].hostil) continue;
         float dx = m.p[0] - pos[0], dz = m.p[2] - pos[2];
-        if (dx * dx + dz * dz > 48 * 48 || modoAtual != 0 || dificuldade() == 0) m.vivo = false;
+        if (dx * dx + dz * dz > 48 * 48 || modoAtual != 0 || dificuldade() == 0 || (luzDia() > 0.85f && dx * dx + dz * dz > 18 * 18)) m.vivo = false;
     }
 }
 
