@@ -77,7 +77,7 @@ static int folhasBonitas = 0;
 
 // Indices do terrain.png do projeto de PSP. face: 0 frente, 1 direita, 2 tras, 3 esquerda, 4 topo, 5 base
 // cor: tinta multiplicada (0xAABBGGRR), como o PSP faz com grama, folhas
-static int textura(unsigned char id, int face, bool nevado, unsigned* cor) {
+__attribute__((noinline)) static int textura(unsigned char id, int face, bool nevado, unsigned* cor) {
     *cor = 0xFFFFFFFFu;
     if (nevado && face == 4) return T_NEVE;
     switch (id) {
@@ -112,7 +112,7 @@ static int textura(unsigned char id, int face, bool nevado, unsigned* cor) {
     }
 }
 // plantas desenhadas como duas telas cruzadas. devolve -1 se nao for planta
-static int planta(unsigned char id, unsigned* cor) {
+__attribute__((noinline)) static int planta(unsigned char id, unsigned* cor) {
     *cor = 0xFFFFFFFFu;
     switch (id) {
         case BLOCK_TALLGRASS: *cor = 0xFF6BBD7Cu; return 39;
@@ -149,7 +149,7 @@ static float aoVertice(int x, int y, int z, int f, int k) {
     return F[nivel];
 }
 
-static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float y, float z, unsigned tinta = 0xFFFFFFFFu, const float* ao = 0) {
+__attribute__((noinline)) static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float y, float z, unsigned tinta = 0xFFFFFFFFu, const float* ao = 0) {
     static const float c[6][4][3] = {
         { {0,0,1}, {1,0,1}, {0,1,1}, {1,1,1} },
         { {1,0,1}, {1,0,0}, {1,1,1}, {1,1,0} },
@@ -179,7 +179,7 @@ static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float 
 }
 
 // duas telas em X (cada uma visivel dos dois lados)
-static void addCruz(std::vector<Vertice>& m, int tile, float x, float y, float z, unsigned tinta) {
+__attribute__((noinline)) static void addCruz(std::vector<Vertice>& m, int tile, float x, float y, float z, unsigned tinta) {
     static const float q[2][4][2] = { { {0,0}, {1,1}, {0,0}, {1,1} }, { {1,0}, {0,1}, {1,0}, {0,1} } };
     static const int ordem[2][6] = { { 0, 1, 2, 2, 1, 3 }, { 1, 0, 3, 3, 0, 2 } };
     float col = (float)(tile & 15), lin = (float)(tile >> 4);
@@ -200,7 +200,7 @@ static void addCruz(std::vector<Vertice>& m, int tile, float x, float y, float z
             }
 }
 
-static void construirChunk(int cx, int cz) {
+__attribute__((noinline)) static void construirChunk(int cx, int cz) {
     static const int dx[6] = { 0, 1, 0, -1, 0, 0 };
     static const int dy[6] = { 0, 0, 0, 0, 1, -1 };
     static const int dz[6] = { 1, 0, -1, 0, 0, 0 };
@@ -1672,6 +1672,8 @@ static void telaCarga(float f) {   // fundo, texto e barra verde de progresso
 }
 
 static void abrirMundo(Tela* t) {
+    g_diagFn[0] = (unsigned long)&addFace; g_diagFn[1] = (unsigned long)&addCruz; g_diagFn[2] = (unsigned long)&textura;
+    g_diagFn[3] = (unsigned long)&planta; g_diagFn[4] = (unsigned long)&construirChunk;
     g_diagAtivo = true; g_diagQuadros = 0; diagMarca(1);
     g_telaCarga = t;
     g_progresso = telaCarga;
