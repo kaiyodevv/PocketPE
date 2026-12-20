@@ -253,7 +253,10 @@ static void construirTudo() {
     g_suaveVal = optSuave() ? 1 : 0;
     for (int cx = 0; cx < CHUNKS; cx++)
         for (int cz = 0; cz < CHUNKS; cz++) {
+            diagMarca(100 + cx * CHUNKS + cz);
             construirChunk(cx, cz);
+            malha[cx][cz].shrink_to_fit(); malhaAgua[cx][cz].shrink_to_fit();   // devolve memoria que sobra
+            diagMarca(200 + cx * CHUNKS + cz);
             if (g_progresso) g_progresso(0.80f + 0.18f * (++feito) / (float)(CHUNKS * CHUNKS));
         }
 }
