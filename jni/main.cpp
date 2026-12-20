@@ -1752,6 +1752,9 @@ static void desenhar(Tela* t, bool comHud) {
 }
 
 // ---- ligacao entre os menus e o jogo
+#ifndef AWINDOW_FLAG_KEEP_SCREEN_ON
+#define AWINDOW_FLAG_KEEP_SCREEN_ON 0x00000080
+#endif
 static android_app* g_app = 0;
 static WInfo g_pendente;
 static bool g_temPendente = false, g_pendenteNovo = false;
