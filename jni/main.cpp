@@ -1515,10 +1515,9 @@ static void desenhar(Tela* t, bool comHud) {
         for (int i = 0; i < 3; i++) cam[i] += dd[i] * dist;
         if (g_tp == 2) { camYaw = yaw + 180.0f; camPitch = -pitch; }
     } else if (optBalanco() && g_bobAmt > 0.01f) {
-        float s = sinf(g_bobFase), c = fabsf(cosf(g_bobFase));
-        glTranslatef(s * g_bobAmt * 0.03f, -c * g_bobAmt * 0.06f, 0);
-        glRotatef(s * g_bobAmt * 1.2f, 0, 0, 1);
-        glRotatef(c * g_bobAmt * 1.0f, 1, 0, 0);
+        float s = sinf(g_bobFase);
+        glTranslatef(s * g_bobAmt * 0.02f, 0, 0);
+        glRotatef(s * g_bobAmt * 0.8f, 0, 0, 1);
     }
     glRotatef(-camPitch, 1, 0, 0);
     glRotatef(camYaw, 0, 1, 0);
