@@ -130,26 +130,35 @@ static const float CF[6][4][3] = {
     { {0,0,1}, {1,0,1}, {0,1,1}, {1,1,1} }, { {1,0,1}, {1,0,0}, {1,1,1}, {1,1,0} },
     { {1,0,0}, {0,0,0}, {1,1,0}, {0,1,0} }, { {0,0,0}, {0,0,1}, {0,1,0}, {0,1,1} },
     { {0,1,1}, {1,1,1}, {0,1,0}, {1,1,0} }, { {0,0,0}, {1,0,0}, {0,0,1}, {1,0,1} } };
-// luz suave: escurece cantos encostados em outros blocos (0.5 .. 1.0)
-static float aoVertice(int x, int y, int z, int f, int k) {
-    static const int N[6][3] = { {0,0,1}, {1,0,0}, {0,0,-1}, {-1,0,0}, {0,1,0}, {0,-1,0} };
-    int b[3] = { x + N[f][0], y + N[f][1], z + N[f][2] };
-    int ta[2], q = 0;
-    for (int a = 0; a < 3; a++) if (N[f][a] == 0) ta[q++] = a;
-    int o1[3] = { 0, 0, 0 }, o2[3] = { 0, 0, 0 };
-    o1[ta[0]] = CF[f][k][ta[0]] > 0.5f ? 1 : -1;
-    o2[ta[1]] = CF[f][k][ta[1]] > 0.5f ? 1 : -1;
-    int s1 = 0, s2 = 0, cr = 0;
-    unsigned char id;
-    id = bloco(b[0] + o1[0], b[1] + o1[1], b[2] + o1[2]); s1 = !vazio(id) && !isLiquidId(id);
-    id = bloco(b[0] + o2[0], b[1] + o2[1], b[2] + o2[2]); s2 = !vazio(id) && !isLiquidId(id);
-    id = bloco(b[0] + o1[0] + o2[0], b[1] + o1[1] + o2[1], b[2] + o1[2] + o2[2]); cr = !vazio(id) && !isLiquidId(id);
-    int nivel = (s1 && s2) ? 0 : 3 - (s1 + s2 + cr);
-    static const float F[4] = { 0.5f, 0.68f, 0.84f, 1.0f };
-    return F[nivel];
+// luz suave: escurece cantos encostados em outros blocos (percentual 50..100)
+// tabela: {nx,ny,nz, o1x,o1y,o1z, o2x,o2y,o2z} por face/canto
+static const signed char AOT[6][4][9] = {
+{{0,0,1,-1,0,0,0,-1,0},{0,0,1,1,0,0,0,-1,0},{0,0,1,-1,0,0,0,1,0},{0,0,1,1,0,0,0,1,0}},
+{{1,0,0,0,-1,0,0,0,1},{1,0,0,0,-1,0,0,0,-1},{1,0,0,0,1,0,0,0,1},{1,0,0,0,1,0,0,0,-1}},
+{{0,0,-1,1,0,0,0,-1,0},{0,0,-1,-1,0,0,0,-1,0},{0,0,-1,1,0,0,0,1,0},{0,0,-1,-1,0,0,0,1,0}},
+{{-1,0,0,0,-1,0,0,0,-1},{-1,0,0,0,-1,0,0,0,1},{-1,0,0,0,1,0,0,0,-1},{-1,0,0,0,1,0,0,0,1}},
+{{0,1,0,-1,0,0,0,0,1},{0,1,0,1,0,0,0,0,1},{0,1,0,-1,0,0,0,0,-1},{0,1,0,1,0,0,0,0,-1}},
+{{0,-1,0,-1,0,0,0,0,-1},{0,-1,0,1,0,0,0,0,-1},{0,-1,0,-1,0,0,0,0,1},{0,-1,0,1,0,0,0,0,1}}};
+static int g_aoPct[4] = {100,100,100,100};
+static int g_aoOn = 0;
+static int aoSolido(int x, int y, int z) {
+    if (x < 0 || z < 0 || y < 0 || x >= WORLD_W || z >= WORLD_D || y >= WORLD_H) return 0;
+    unsigned char id = mundo.blocos[x][z][y];
+    return (!vazio(id) && !isLiquidId(id)) ? 1 : 0;
+}
+static void aoCalcular(int x, int y, int z, int f) {
+    for (int k = 0; k < 4; k++) {
+        const signed char* t = AOT[f][k];
+        int bx = x + t[0], by = y + t[1], bz = z + t[2];
+        int s1 = aoSolido(bx + t[3], by + t[4], bz + t[5]);
+        int s2 = aoSolido(bx + t[6], by + t[7], bz + t[8]);
+        int cr = aoSolido(bx + t[3] + t[6], by + t[4] + t[7], bz + t[5] + t[8]);
+        int n = (s1 && s2) ? 3 : (s1 + s2 + cr);
+        g_aoPct[k] = 100 - n * 17;
+    }
 }
 
-__attribute__((noinline)) static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float y, float z, unsigned tinta = 0xFFFFFFFFu, const float* ao = 0) {
+__attribute__((noinline)) static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float y, float z, unsigned tinta = 0xFFFFFFFFu) {
     static const float c[6][4][3] = {
         { {0,0,1}, {1,0,1}, {0,1,1}, {1,1,1} },
         { {1,0,1}, {1,0,0}, {1,1,1}, {1,1,0} },
@@ -169,10 +178,10 @@ __attribute__((noinline)) static void addFace(std::vector<Vertice>& m, int face,
         p.z = z + c[face][k][2];
         p.u = (col + 0.01f + uv[k][0] * 0.98f) / TILES;
         p.v = (lin + 0.01f + uv[k][1] * 0.98f) / TILES;
-        float fa = ao ? ao[k] : 1.0f;
-        p.cor[0] = (unsigned char)(luz[face] * fa * (tinta & 255) / 255);
-        p.cor[1] = (unsigned char)(luz[face] * fa * ((tinta >> 8) & 255) / 255);
-        p.cor[2] = (unsigned char)(luz[face] * fa * ((tinta >> 16) & 255) / 255);
+        int fa = g_aoOn ? g_aoPct[k] : 100;
+        p.cor[0] = (unsigned char)(luz[face] * fa / 100 * (tinta & 255) / 255);
+        p.cor[1] = (unsigned char)(luz[face] * fa / 100 * ((tinta >> 8) & 255) / 255);
+        p.cor[2] = (unsigned char)(luz[face] * fa / 100 * ((tinta >> 16) & 255) / 255);
         p.cor[3] = (unsigned char)(tinta >> 24);
         m.push_back(p);
     }
@@ -234,13 +243,13 @@ __attribute__((noinline)) static void construirChunk(int cx, int cz) {
                     }
                     if (!vis) continue;
                     unsigned cor; int tl = textura(id, f, nevado, &cor);
-                    float aoV[4], *aop = 0;
-                    if (suave && !liq) { for (int k = 0; k < 4; k++) aoV[k] = aoVertice(x, y, z, f, k); aop = aoV; }
+                    g_aoOn = 0;
+                    if (suave && !liq) { aoCalcular(x, y, z, f); g_aoOn = 1; }
                     if (liq && (id == BLOCK_WATER || id == BLOCK_CALM_WATER))
                         addFace(ma, f, tl, (float)x, (float)y, (float)z, 0xB4FFFFFFu);
                     else {
-                        addFace(liq ? ma : m, f, tl, (float)x, (float)y, (float)z, cor, aop);
-                        if (id == BLOCK_GRASS && f < 4 && !nevado) addFace(m, f, 38, (float)x, (float)y, (float)z, 0xFF6BBD7Cu, aop);
+                        addFace(liq ? ma : m, f, tl, (float)x, (float)y, (float)z, cor);
+                        if (id == BLOCK_GRASS && f < 4 && !nevado) addFace(m, f, 38, (float)x, (float)y, (float)z, 0xFF6BBD7Cu);
                     }
                 }
             }
