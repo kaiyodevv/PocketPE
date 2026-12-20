@@ -111,7 +111,9 @@ static char g_dir[500] = "";
 // ---- diagnostico de travamentos: guarda "em que passo estava" e mostra no titulo na proxima vez
 #include <signal.h>
 #include <malloc.h>
-static char g_diagTexto[100] = "";
+#include <sys/ucontext.h>
+static char g_diagTexto[100] = "", g_diagTexto2[100] = "";
+static unsigned long g_diagFn[5];   // enderecos de funcoes para localizar o PC do erro
 static volatile int g_passo = 0;
 static bool g_diagAtivo = false;
 static int g_diagQuadros = 0;
@@ -121,9 +123,17 @@ static void diagMarca(int p) {
     g_passo = p;
     if (g_diagAtivo && g_diagArq[0]) { FILE* f = fopen(g_diagArq, "w"); if (f) { fprintf(f, "%d 0 0 0", p); fclose(f); } }
 }
-static void diagSinal(int s, siginfo_t* si, void*) {
+static void diagSinal(int s, siginfo_t* si, void* ctx) {
+    unsigned long pc = 0, lr = 0;
+#if defined(__arm__)
+    if (ctx) { ucontext_t* uc = (ucontext_t*)ctx; pc = uc->uc_mcontext.arm_pc; lr = uc->uc_mcontext.arm_lr; }
+#endif
     FILE* f = fopen(g_diagArq, "w");
-    if (f) { fprintf(f, "%d %d %lx 0", (int)g_passo, s, si ? (unsigned long)si->si_addr : 0UL); fclose(f); }
+    if (f) {
+        fprintf(f, "%d %d %lx %lx %lx %lx %lx %lx %lx %lx", (int)g_passo, s, si ? (unsigned long)si->si_addr : 0UL, pc, lr,
+                g_diagFn[0], g_diagFn[1], g_diagFn[2], g_diagFn[3], g_diagFn[4]);
+        fclose(f);
+    }
     signal(s, SIG_DFL);
     raise(s);
 }
@@ -132,8 +142,11 @@ static void diagIniciar() {
     snprintf(g_diagArq, sizeof(g_diagArq), "%s/diag.txt", g_dir);
     FILE* f = fopen(g_diagArq, "r");
     if (f) {
-        int p = 0, s = 0, kb = 0; unsigned long ad = 0;
-        if (fscanf(f, "%d %d %lx %d", &p, &s, &ad, &kb) >= 2) snprintf(g_diagTexto, sizeof(g_diagTexto), "Crash step %d sig %d addr %lx", p, s, ad);
+        int p = 0, s = 0; unsigned long ad = 0, pc = 0, lr = 0, fn[5] = { 0, 0, 0, 0, 0 };
+        if (fscanf(f, "%d %d %lx %lx %lx %lx %lx %lx %lx %lx", &p, &s, &ad, &pc, &lr, &fn[0], &fn[1], &fn[2], &fn[3], &fn[4]) >= 2) {
+            snprintf(g_diagTexto, sizeof(g_diagTexto), "Crash step %d sig %d addr %lx", p, s, ad);
+            snprintf(g_diagTexto2, sizeof(g_diagTexto2), "d %lx %lx %lx %lx %lx lr %lx", pc - fn[0], pc - fn[1], pc - fn[2], pc - fn[3], pc - fn[4], lr - fn[4]);
+        }
         fclose(f);
         remove(g_diagArq);
     }
@@ -784,7 +797,7 @@ static void telaTitulo() {
     }
     jogador3d(scx, top, 58, 25.0f * sinf(U.t * 0.8f));
     botao(scx - 25, top + 58 + 2, 50, 16, "Skins", true, 1, 2);
-    if (g_diagTexto[0]) txt(2, VH - 19, g_diagTexto, 0xFF4040FFu);
+    if (g_diagTexto[0]) { txt(2, VH - 29, g_diagTexto, 0xFF4040FFu); txt(2, VH - 19, g_diagTexto2, 0xFF4040FFu); }
     // copyright
     const char* c = "\xff" "Mojang AB";
     txt(VW - tw(c) - 2, VH - 9, c, C_WHITE);
