@@ -334,6 +334,19 @@ static void nascer() {
 static int modoAtual = 0;          // 0 sobrevivencia, 1 criativo
 static float g_alfa = 1.0f;        // opacidade da interface
 static Tx g_gui, g_gui2, g_blk;   // interface: botoes, barra de blocos e icones 3D (enviados pelo usuario)
+// --- mira por toque (opcao "Touch Circle"): o raio sai do ponto da tela onde esta o dedo
+static float g_mirX = 0, g_mirY = 0, g_asp = 1.5f;   // -1..1 (0,0 = centro da tela)
+static bool  g_mirAtivo = false; static float g_mirPx = 0, g_mirPy = 0; static double g_mirT0 = 0;
+static void raioMira(float d[3]) {
+    float yr = yaw * PI / 180.0f, pr = pitch * PI / 180.0f;
+    float f[3] = { sinf(yr) * cosf(pr), sinf(pr), -cosf(yr) * cosf(pr) };
+    float r[3] = { cosf(yr), 0, sinf(yr) };
+    float u[3] = { -r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] };
+    float a = g_mirX * 0.5f * g_asp, b = g_mirY * 0.5f;
+    for (int i = 0; i < 3; i++) d[i] = f[i] + r[i] * a + u[i] * b;
+    float n = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    for (int i = 0; i < 3; i++) d[i] /= n;
+}
 #include "mobs.h"
 #include "survival.h"
 
@@ -343,8 +356,8 @@ struct Alvo { bool ok; int x, y, z; int ax, ay, az; };
 static Alvo mirar() {
     Alvo r = { false, 0, 0, 0, 0, 0, 0 };
     float py = pos[1] + ALTURA_OLHOS;
-    float yr = yaw * PI / 180.0f, pr = pitch * PI / 180.0f;
-    float dx = sinf(yr) * cosf(pr), dy = sinf(pr), dz = -cosf(yr) * cosf(pr);
+    float dd[3]; raioMira(dd);
+    float dx = dd[0], dy = dd[1], dz = dd[2];
     int px = (int)floorf(pos[0]), pyi = (int)floorf(py), pz = (int)floorf(pos[2]);
     for (float t = 0; t < 5.0f; t += 0.03f) {
         int x = (int)floorf(pos[0] + dx * t), y = (int)floorf(py + dy * t), z = (int)floorf(pos[2] + dz * t);
@@ -751,6 +764,11 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
         d.ativo = true; d.x = x; d.y = y; d.mov = 0; d.t0 = agora();
         d.ultimoAcao = 0; d.quebrou = false; d.extra = 0; d.papel = P_NADA;
         d.papel = papelPara(t, x, y, &d.extra);
+        if (d.papel == P_OLHAR && optCirculo()) {
+            g_mirAtivo = true; g_mirPx = x; g_mirPy = y; g_mirT0 = d.t0;
+            g_asp = (float)t->largura / t->altura;
+            g_mirX = x / t->largura * 2 - 1; g_mirY = 1 - y / t->altura * 2;
+        }
         if (d.papel == P_SLOT) sel = d.extra;
         else if (d.papel == P_MAIS) { t->inventario = true; somClique(); }
         else if (d.papel == P_PAUSA) { somClique(); U.scr = SC_PAUSE; salvarMundo(caminhoSave); soltaDedos(t); return 1; }
@@ -777,6 +795,10 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
                 if (pitch < -89) pitch = -89;
                 d.mov += fabsf(ddx) + fabsf(ddy);
             }
+            if (d.papel == P_OLHAR && g_mirAtivo && optCirculo()) {
+                g_mirPx = x; g_mirPy = y;
+                g_mirX = x / t->largura * 2 - 1; g_mirY = 1 - y / t->altura * 2;
+            }
             d.x = x; d.y = y;
         }
     } else if (acao == AMOTION_EVENT_ACTION_UP || acao == AMOTION_EVENT_ACTION_POINTER_UP) {
@@ -786,10 +808,12 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
             // toque rapido sem arrastar = colocar bloco
             if (d.papel == P_OLHAR && !d.quebrou && d.mov < 12 && agora() - d.t0 < 0.3 &&
                 !t->inventario && !t->pausado) colocar();
+            if (d.papel == P_OLHAR) { g_mirAtivo = false; g_mirX = g_mirY = 0; }
             d.ativo = false;
         }
     } else if (acao == AMOTION_EVENT_ACTION_CANCEL) {
         for (int i = 0; i < 10; i++) t->dedos[i].ativo = false;
+        g_mirAtivo = false; g_mirX = g_mirY = 0;
     }
     return 1;
 }
@@ -938,8 +962,34 @@ static void desenharHud(Tela* t) {
 
     if (!t->inventario) {
         // mira
-        quad(W / 2 - 6, H / 2 - 1, 12, 2, 1, 1, 1, 0.8f);
-        quad(W / 2 - 1, H / 2 - 6, 2, 12, 1, 1, 1, 0.8f);
+        if (!optCirculo()) {
+            quad(W / 2 - 6, H / 2 - 1, 12, 2, 1, 1, 1, 0.8f);
+            quad(W / 2 - 1, H / 2 - 6, 2, 12, 1, 1, 1, 0.8f);
+        } else if (g_mirAtivo && vidaJog > 0) {
+            // circulo do MCPE: aparece onde o dedo toca e vai enchendo enquanto quebra
+            float prog = 0;
+            if (sobrevivencia()) prog = g_mProg;
+            else { double dt0 = agora() - g_mirT0; prog = dt0 > 0.25 ? (float)((dt0 - 0.25) / 0.4) : 0; if (prog > 1) prog = 1; }
+            float R = 0.1f * H, e = 0.012f * H + 1.0f;
+            const int N = 40;
+            float vo[(N + 1) * 4];
+            for (int i = 0; i <= N; i++) {
+                float an = i * 2 * PI / N;
+                vo[i * 4 + 0] = g_mirPx + sinf(an) * (R + e);  vo[i * 4 + 1] = g_mirPy - cosf(an) * (R + e);
+                vo[i * 4 + 2] = g_mirPx + sinf(an) * (R - e);  vo[i * 4 + 3] = g_mirPy - cosf(an) * (R - e);
+            }
+            desenhaV(GL_TRIANGLE_STRIP, vo, (N + 1) * 2, 1, 1, 1, 0.45f);
+            int n2 = (int)(prog * N);
+            if (n2 >= 1) {
+                float va[(N + 1) * 4];
+                for (int i = 0; i <= n2; i++) {
+                    float an = i * 2 * PI / N;
+                    va[i * 4 + 0] = g_mirPx + sinf(an) * (R + e * 1.8f);  va[i * 4 + 1] = g_mirPy - cosf(an) * (R + e * 1.8f);
+                    va[i * 4 + 2] = g_mirPx + sinf(an) * (R - e * 1.8f);  va[i * 4 + 3] = g_mirPy - cosf(an) * (R - e * 1.8f);
+                }
+                desenhaV(GL_TRIANGLE_STRIP, va, (n2 + 1) * 2, 1, 1, 1, 1.0f);
+            }
+        }
 
         // coracoes e armadura
         float kh = 1.0f + (optHudTam() - 1.0f) * 0.5f;
