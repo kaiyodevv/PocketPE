@@ -126,7 +126,30 @@ static int planta(unsigned char id, unsigned* cor) {
 }
 
 // face: 0 frente(+z), 1 direita(+x), 2 tras(-z), 3 esquerda(-x), 4 topo, 5 base
-static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float y, float z, unsigned tinta = 0xFFFFFFFFu) {
+static const float CF[6][4][3] = {
+    { {0,0,1}, {1,0,1}, {0,1,1}, {1,1,1} }, { {1,0,1}, {1,0,0}, {1,1,1}, {1,1,0} },
+    { {1,0,0}, {0,0,0}, {1,1,0}, {0,1,0} }, { {0,0,0}, {0,0,1}, {0,1,0}, {0,1,1} },
+    { {0,1,1}, {1,1,1}, {0,1,0}, {1,1,0} }, { {0,0,0}, {1,0,0}, {0,0,1}, {1,0,1} } };
+// luz suave: escurece cantos encostados em outros blocos (0.5 .. 1.0)
+static float aoVertice(int x, int y, int z, int f, int k) {
+    static const int N[6][3] = { {0,0,1}, {1,0,0}, {0,0,-1}, {-1,0,0}, {0,1,0}, {0,-1,0} };
+    int b[3] = { x + N[f][0], y + N[f][1], z + N[f][2] };
+    int ta[2], q = 0;
+    for (int a = 0; a < 3; a++) if (N[f][a] == 0) ta[q++] = a;
+    int o1[3] = { 0, 0, 0 }, o2[3] = { 0, 0, 0 };
+    o1[ta[0]] = CF[f][k][ta[0]] > 0.5f ? 1 : -1;
+    o2[ta[1]] = CF[f][k][ta[1]] > 0.5f ? 1 : -1;
+    int s1 = 0, s2 = 0, cr = 0;
+    unsigned char id;
+    id = bloco(b[0] + o1[0], b[1] + o1[1], b[2] + o1[2]); s1 = !vazio(id) && !isLiquidId(id);
+    id = bloco(b[0] + o2[0], b[1] + o2[1], b[2] + o2[2]); s2 = !vazio(id) && !isLiquidId(id);
+    id = bloco(b[0] + o1[0] + o2[0], b[1] + o1[1] + o2[1], b[2] + o1[2] + o2[2]); cr = !vazio(id) && !isLiquidId(id);
+    int nivel = (s1 && s2) ? 0 : 3 - (s1 + s2 + cr);
+    static const float F[4] = { 0.5f, 0.68f, 0.84f, 1.0f };
+    return F[nivel];
+}
+
+static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float y, float z, unsigned tinta = 0xFFFFFFFFu, const float* ao = 0) {
     static const float c[6][4][3] = {
         { {0,0,1}, {1,0,1}, {0,1,1}, {1,1,1} },
         { {1,0,1}, {1,0,0}, {1,1,1}, {1,1,0} },
@@ -146,9 +169,10 @@ static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float 
         p.z = z + c[face][k][2];
         p.u = (col + 0.01f + uv[k][0] * 0.98f) / TILES;
         p.v = (lin + 0.01f + uv[k][1] * 0.98f) / TILES;
-        p.cor[0] = (unsigned char)(luz[face] * (tinta & 255) / 255);
-        p.cor[1] = (unsigned char)(luz[face] * ((tinta >> 8) & 255) / 255);
-        p.cor[2] = (unsigned char)(luz[face] * ((tinta >> 16) & 255) / 255);
+        float fa = ao ? ao[k] : 1.0f;
+        p.cor[0] = (unsigned char)(luz[face] * fa * (tinta & 255) / 255);
+        p.cor[1] = (unsigned char)(luz[face] * fa * ((tinta >> 8) & 255) / 255);
+        p.cor[2] = (unsigned char)(luz[face] * fa * ((tinta >> 16) & 255) / 255);
         p.cor[3] = (unsigned char)(tinta >> 24);
         m.push_back(p);
     }
@@ -183,6 +207,7 @@ static void construirChunk(int cx, int cz) {
     std::vector<Vertice>& m = malha[cx][cz];
     std::vector<Vertice>& ma = malhaAgua[cx][cz];
     m.clear(); ma.clear();
+    bool suave = optSuave();
     for (int lx = 0; lx < 16; lx++)
         for (int lz = 0; lz < 16; lz++) {
             int x = cx * 16 + lx, z = cz * 16 + lz;
@@ -208,11 +233,13 @@ static void construirChunk(int cx, int cz) {
                     }
                     if (!vis) continue;
                     unsigned cor; int tl = textura(id, f, nevado, &cor);
+                    float aoV[4], *aop = 0;
+                    if (suave && !liq) { for (int k = 0; k < 4; k++) aoV[k] = aoVertice(x, y, z, f, k); aop = aoV; }
                     if (liq && (id == BLOCK_WATER || id == BLOCK_CALM_WATER))
                         addFace(ma, f, tl, (float)x, (float)y, (float)z, 0xB4FFFFFFu);
                     else {
-                        addFace(liq ? ma : m, f, tl, (float)x, (float)y, (float)z, cor);
-                        if (id == BLOCK_GRASS && f < 4 && !nevado) addFace(m, f, 38, (float)x, (float)y, (float)z, 0xFF6BBD7Cu);
+                        addFace(liq ? ma : m, f, tl, (float)x, (float)y, (float)z, cor, aop);
+                        if (id == BLOCK_GRASS && f < 4 && !nevado) addFace(m, f, 38, (float)x, (float)y, (float)z, 0xFF6BBD7Cu, aop);
                     }
                 }
             }
@@ -220,8 +247,10 @@ static void construirChunk(int cx, int cz) {
 }
 
 
+static int g_suaveVal = -1;   // valor de Smooth Lighting com que as malhas foram feitas
 static void construirTudo() {
     int feito = 0;
+    g_suaveVal = optSuave() ? 1 : 0;
     for (int cx = 0; cx < CHUNKS; cx++)
         for (int cz = 0; cz < CHUNKS; cz++) {
             construirChunk(cx, cz);
@@ -293,6 +322,9 @@ static bool naAgua(float altura) {
     return isLiquidId(bloco((int)floorf(pos[0]), (int)floorf(pos[1] + altura), (int)floorf(pos[2])));
 }
 
+static float g_bobFase = 0, g_bobAmt = 0;   // balanco da camera ao andar (View Bobbing)
+static float g_jwp = 0, g_jws = 0;            // animacao das pernas do personagem (terceira pessoa)
+static int g_tp = 0;                          // 0 primeira pessoa, 1 camera atras, 2 camera na frente
 // jx: direita(+) / esquerda(-); jy: frente(+) / tras(-); valores de -1 a 1
 static void fisica(float dt, float jx, float jy, bool pula) {
     if (colide(pos[0], pos[1], pos[2])) pos[1] += 0.1f;   // preso dentro de um bloco: sobe
@@ -310,10 +342,24 @@ static void fisica(float dt, float jx, float jy, bool pula) {
         if (vy < -40.0f) vy = -40.0f;
         if (pula && noChao) vy = 8.6f;
     }
-    moverEixo(0, mx * dt);
-    moverEixo(2, mz * dt);
+    float ox0 = pos[0], oz0 = pos[2];
+    bool bx = moverEixo(0, mx * dt);
+    bool bz = moverEixo(2, mz * dt);
+    if (optAutoPulo() && !agua && noChao && (bx || bz) && (jx != 0 || jy != 0)) {   // degrau de 1 bloco: pula sozinho
+        float ex = bx ? (mx > 0 ? 0.12f : -0.12f) : 0, ez = bz ? (mz > 0 ? 0.12f : -0.12f) : 0;
+        if (!colide(pos[0] + ex, pos[1] + 1.02f, pos[2] + ez)) { vy = 8.6f; noChao = false; }
+    }
     if (moverEixo(1, vy * dt)) { noChao = vy < 0; vy = 0; }
     else noChao = false;
+    float dist = sqrtf((pos[0] - ox0) * (pos[0] - ox0) + (pos[2] - oz0) * (pos[2] - oz0));
+    float sp = dt > 0 ? dist / dt : 0;
+    float alvo = (noChao && sp > 0.3f) ? 1.0f : 0.0f;
+    float kw = dt * 8.0f; if (kw > 1) kw = 1;
+    g_bobAmt += (alvo - g_bobAmt) * kw;
+    if (noChao) g_bobFase += dist * 0.6f * PI;
+    float ws = sp * 0.2f; if (ws > 1) ws = 1;
+    g_jws += (ws - g_jws) * kw;
+    g_jwp += g_jws * 20.0f * dt;
 }
 
 static void nascer() {
@@ -375,12 +421,15 @@ static Alvo mirar() {
     return r;
 }
 
+static void particulasQuebra(unsigned char id, int bx, int by, int bz);
+static void nuvensCarregar();
 // quebra o bloco apontado (criativo: some na hora; sobrevivencia: solta o item)
 static void quebrarEm(const Alvo& a) {
     unsigned char id = mundo.blocos[a.x][a.z][a.y];
     if (id == BLOCK_BEDROCK) return;
     somBloco(id, 0.6f, 0.8f, CAT_BLOCOS);
     bool colhe = colheita(id);
+    particulasQuebra(id, a.x, a.y, a.z);
     if (sobrevivencia() && dureza(id) >= 0.5f) { int fm = ferrMao(); if (fm) ferrDesgaste(ferrTipo(fm) == 3 ? 2 : 1); }
     mundo.blocos[a.x][a.z][a.y] = BLOCK_AIR;
     if (a.y + 1 < WORLD_H) {   // plantas e neve em cima caem junto
@@ -626,6 +675,7 @@ static void iniciar(android_app* app, Tela* t) {
     txLoad(g_gui, "hud/gui.png");
     txLoad(g_gui2, "hud/gui2.png");
     txLoad(g_blk, "hud/gui_blocks.png");
+    nuvensCarregar();
     glClearColor(0.3f, 0.3f, 0.3f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     eglSwapBuffers(t->display, t->surface);
@@ -667,6 +717,11 @@ static Ret rSlot(const Tela* t, int i) {   // 0..4 blocos, 5 = botao "..."
     float livre = rBotao(t, P_BAIXO).x + rBotao(t, P_BAIXO).w + 0.012f * H;   // nao encosta na seta de baixo
     if (x0 < livre) x0 = livre;
     if (x0 + 6 * sz > W) x0 = W - 6 * sz;
+    if (optBarraTopo()) {
+        x0 = (W - 6 * sz) / 2;
+        Ret r = { x0 + i * sz, 0.012f * H, sz, sz };
+        return r;
+    }
     Ret r = { x0 + i * sz, H - sz - 0.01f * H, sz, sz };
     return r;
 }
@@ -711,6 +766,14 @@ static Ret rRolar(const Tela* t, bool desce) {
     return r;
 }
 static bool craftAberto() { return sobrevivencia() && g_aba == 1; }
+// criativo sem "Classic Item Pick": a barra de blocos aparece dentro do inventario para escolher o espaco
+static bool barraNoInv() { return !sobrevivencia() && !optItemClassico(); }
+static Ret rBarraInv(const Tela* t, int i) {
+    Ret p = rPainel(t);
+    float sz = 0.1f * t->altura;
+    Ret r = { p.x + (p.w - 5 * sz) / 2 + i * sz, p.y + p.h - sz - 4, sz, sz };
+    return r;
+}
 
 static int papelPara(const Tela* t, float x, float y, int* extra) {
     *extra = 0;
@@ -725,6 +788,9 @@ static int papelPara(const Tela* t, float x, float y, int* extra) {
             if (!dentro(rPainel(t), x, y)) return P_FECHAR;
             return P_NADA;
         }
+        if (barraNoInv())
+            for (int i = 0; i < 5; i++)
+                if (dentro(rBarraInv(t, i), x, y)) { *extra = i; return P_SLOT; }
         for (int i = 0; i < nInvItens(); i++)
             if (dentro(rInvItem(t, i), x, y)) { *extra = i; return P_INV; }
         if (!dentro(rPainel(t), x, y)) return P_FECHAR;
@@ -821,7 +887,7 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
             if (sobrevivencia()) {   // troca o item tocado com o da barra selecionada
                 if (d.extra != sel) { Pilha tmp = g_inv[d.extra]; g_inv[d.extra] = g_inv[sel]; g_inv[sel] = tmp; }
                 somClique();
-            } else { barra[sel] = INV[d.extra]; t->inventario = false; somClique(); }
+            } else { barra[sel] = INV[d.extra]; if (optItemClassico()) t->inventario = false; somClique(); }
         }
         else if (d.papel == P_FECHAR) { t->inventario = false; somClique(); }
         else if (d.papel == P_ABA) { g_aba ^= 1; g_scroll = 0; somClique(); }
@@ -1025,8 +1091,10 @@ static void desenharHud(Tela* t) {
     if (!t->inventario) {
         // mira
         if (!optCirculo()) {
-            quad(W / 2 - 6, H / 2 - 1, 12, 2, 1, 1, 1, 0.8f);
-            quad(W / 2 - 1, H / 2 - 6, 2, 12, 1, 1, 1, 0.8f);
+            if (!g_tp) {
+                quad(W / 2 - 6, H / 2 - 1, 12, 2, 1, 1, 1, 0.8f);
+                quad(W / 2 - 1, H / 2 - 6, 2, 12, 1, 1, 1, 0.8f);
+            }
         } else if (g_mirAtivo && vidaJog > 0) {
             // circulo do MCPE: aparece onde o dedo toca e vai enchendo enquanto quebra
             float prog = 0;
@@ -1056,6 +1124,7 @@ static void desenharHud(Tela* t) {
         // coracoes e armadura
         float kh = 1.0f + (optHudTam() - 1.0f) * 0.5f;
         float hs = 0.046f * H * kh, ox = 0.015f * H, oy = 0.015f * H;
+        if (optBarraTopo()) oy += rSlot(t, 0).h + 0.014f * H;   // coracoes ficam abaixo da barra
         if (modoAtual == 0) {
             float gs0 = g_mr, gs1 = g_mg, gs2 = g_mb;
             g_mr = g_mg = g_mb = 0.22f;                       // coracoes vazios (escuros)
@@ -1173,6 +1242,18 @@ static void desenharHud(Tela* t) {
                 else moldura(r, 2, 1, 1, 1, 1);
             } else if (sobrevivencia() && i < 5) moldura(r, 1, 0.9f, 0.8f, 0.3f, 0.8f);   // espacos da barra de blocos
         }
+        if (barraNoInv()) {
+            for (int i = 0; i < 5; i++) {
+                Ret r = rBarraInv(t, i);
+                if (g_gui2.id) sprite(g_gui2, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0, 0, 22, 22);
+                else quad(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0.1f, 0.1f, 0.1f, 0.8f);
+                iconeBloco(t, barra[i], r, r.w * 0.16f);
+                if (i == sel) {
+                    if (g_gui.id) { float e = r.w * 0.08f; sprite(g_gui, r.x - e, r.y - e, r.w + 2 * e, r.h + 2 * e, 0, 22, 24, 24); }
+                    else moldura(r, 2, 1, 1, 1, 1);
+                }
+            }
+        }
         if (sobrevivencia() && !craftAberto()) {
             float ga = g_alfa; g_alfa = 1.0f;
             float es = H / 150.0f; Ret p2 = rPainel(t);
@@ -1250,6 +1331,134 @@ fim_hud:
     glDisable(GL_BLEND);
 }
 
+// ---------------------------------------------------------------- particulas (pedacinhos do bloco quebrado)
+struct Part { bool vivo; float p[3], v[3], vida, tam, u0, v0; unsigned cor; };
+#define MAXPART 80
+static Part g_part[MAXPART];
+static void particulasQuebra(unsigned char id, int bx, int by, int bz) {
+    if (!optParticulas()) return;
+    unsigned cor; int tile = textura(id, 1, false, &cor);
+    int n = 0;
+    for (int i = 0; i < MAXPART && n < 10; i++) {
+        if (g_part[i].vivo) continue;
+        Part& q = g_part[i]; n++;
+        q.vivo = true;
+        q.p[0] = bx + 0.15f + (rand() % 70) / 100.0f; q.p[1] = by + 0.15f + (rand() % 70) / 100.0f; q.p[2] = bz + 0.15f + (rand() % 70) / 100.0f;
+        q.v[0] = ((rand() % 200) - 100) / 50.0f; q.v[1] = 1.0f + (rand() % 100) / 50.0f; q.v[2] = ((rand() % 200) - 100) / 50.0f;
+        q.vida = 0.5f + (rand() % 60) / 100.0f; q.tam = 0.07f + (rand() % 60) / 1000.0f;
+        q.u0 = ((tile & 15) + (rand() % 3) * 0.25f) / TILES; q.v0 = ((tile >> 4) + (rand() % 3) * 0.25f) / TILES;
+        q.cor = cor;
+    }
+}
+static void particulasAtualizar(float dt) {
+    for (int i = 0; i < MAXPART; i++) {
+        Part& q = g_part[i];
+        if (!q.vivo) continue;
+        q.vida -= dt;
+        if (q.vida <= 0) { q.vivo = false; continue; }
+        q.v[1] -= 18.0f * dt;
+        float nx = q.p[0] + q.v[0] * dt, ny = q.p[1] + q.v[1] * dt, nz = q.p[2] + q.v[2] * dt;
+        if (solido((int)floorf(nx), (int)floorf(ny), (int)floorf(nz))) { q.v[0] *= 0.3f; q.v[2] *= 0.3f; if (q.v[1] < 0) q.v[1] = 0; continue; }
+        q.p[0] = nx; q.p[1] = ny; q.p[2] = nz;
+    }
+}
+static void particulasDesenhar() {
+    static std::vector<Vertice> v;
+    v.clear();
+    float yr = yaw * PI / 180.0f, rx = cosf(yr), rz = sinf(yr);
+    for (int i = 0; i < MAXPART; i++) {
+        const Part& q = g_part[i];
+        if (!q.vivo) continue;
+        float s = q.tam;
+        float xs[4] = { q.p[0] - rx * s, q.p[0] + rx * s, q.p[0] - rx * s, q.p[0] + rx * s };
+        float zs[4] = { q.p[2] - rz * s, q.p[2] + rz * s, q.p[2] - rz * s, q.p[2] + rz * s };
+        float ys[4] = { q.p[1] - s, q.p[1] - s, q.p[1] + s, q.p[1] + s };
+        float us[4] = { q.u0, q.u0 + 0.25f / TILES, q.u0, q.u0 + 0.25f / TILES };
+        float vs[4] = { q.v0 + 0.25f / TILES, q.v0 + 0.25f / TILES, q.v0, q.v0 };
+        static const int ord[6] = { 0, 1, 2, 2, 1, 3 };
+        for (int k = 0; k < 6; k++) {
+            int c = ord[k]; Vertice w;
+            w.x = xs[c]; w.y = ys[c]; w.z = zs[c]; w.u = us[c]; w.v = vs[c];
+            w.cor[0] = (unsigned char)(210 * (q.cor & 255) / 255); w.cor[1] = (unsigned char)(210 * ((q.cor >> 8) & 255) / 255);
+            w.cor[2] = (unsigned char)(210 * ((q.cor >> 16) & 255) / 255); w.cor[3] = 255;
+            v.push_back(w);
+        }
+    }
+    if (v.empty()) return;
+    glDisable(GL_CULL_FACE);
+    glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &v[0].x);
+    glTexCoordPointer(2, GL_FLOAT, sizeof(Vertice), &v[0].u);
+    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), v[0].cor);
+    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)v.size());
+    glEnable(GL_CULL_FACE);
+}
+
+// ---------------------------------------------------------------- nuvens (mapa do clouds.png do PSP)
+static unsigned char g_nuv[256 * 256];
+static void nuvensCarregar() {
+    std::vector<unsigned char> raw;
+    int w = 0, h = 0, n = 0;
+    unsigned char* p = 0;
+    if (readAsset("environment/clouds.png", raw) && !raw.empty()) p = stbi_load_from_memory(&raw[0], (int)raw.size(), &w, &h, &n, 4);
+    if (p && w == 256 && h == 256) { for (int i = 0; i < 256 * 256; i++) g_nuv[i] = p[i * 4 + 3] > 128; stbi_image_free(p); return; }
+    if (p) stbi_image_free(p);
+    for (int j = 0; j < 256; j++)   // sem o arquivo: manchas aleatorias
+        for (int i = 0; i < 256; i++) {
+            unsigned hsh = (unsigned)((i >> 2) * 73856093u ^ (j >> 2) * 19349663u); hsh ^= hsh >> 13; hsh *= 0x5bd1e995u; hsh ^= hsh >> 15;
+            g_nuv[j * 256 + i] = (hsh & 7) < 2;
+        }
+}
+struct NV { float x, y, z; unsigned char c[4]; };
+static void nuvensDesenhar() {
+    int modo = optNuvens();
+    if (!modo) return;
+    static std::vector<NV> v;
+    v.clear();
+    const float CS = 12.0f, Y0 = 110.0f, ESP = 4.0f;
+    float off = (float)fmod(agora() * 0.6, 256.0 * CS);
+    int R = modo == 2 ? 6 : 8;
+    int ci = (int)floorf((pos[0] + off) / CS), cj = (int)floorf(pos[2] / CS);
+    for (int j = cj - R; j <= cj + R; j++)
+        for (int i = ci - R; i <= ci + R; i++) {
+            if (!g_nuv[(j & 255) * 256 + (i & 255)]) continue;
+            float x0 = i * CS - off, z0 = j * CS, x1 = x0 + CS, z1 = z0 + CS;
+            float dx = x0 + CS / 2 - pos[0], dz = z0 + CS / 2 - pos[2];
+            float f = 1.0f - sqrtf(dx * dx + dz * dz) / (R * CS); if (f <= 0) continue;
+            unsigned char a = (unsigned char)(215 * (f > 0.5f ? 1.0f : f * 2));
+            float ya = Y0, yb = Y0 + (modo == 2 ? ESP : 0);
+            #define NQ(c0,x_a,y_a,z_a,x_b,y_b,z_b,x_c,y_c,z_c,x_d,y_d,z_d) { \
+                NV q[4] = { {x_a,y_a,z_a,{c0,c0,c0,a}}, {x_b,y_b,z_b,{c0,c0,c0,a}}, {x_c,y_c,z_c,{c0,c0,c0,a}}, {x_d,y_d,z_d,{c0,c0,c0,a}} }; \
+                static const int o_[6] = { 0, 1, 2, 2, 1, 3 }; for (int k_ = 0; k_ < 6; k_++) v.push_back(q[o_[k_]]); }
+            NQ(255, x0,yb,z0, x1,yb,z0, x0,yb,z1, x1,yb,z1)                       // topo (ou o unico plano)
+            if (modo == 2) {
+                NQ(190, x0,ya,z0, x0,ya,z1, x1,ya,z0, x1,ya,z1)                   // base
+                if (!g_nuv[(j & 255) * 256 + ((i + 1) & 255)]) NQ(225, x1,ya,z0, x1,ya,z1, x1,yb,z0, x1,yb,z1)
+                if (!g_nuv[(j & 255) * 256 + ((i - 1) & 255)]) NQ(225, x0,ya,z1, x0,ya,z0, x0,yb,z1, x0,yb,z0)
+                if (!g_nuv[((j + 1) & 255) * 256 + (i & 255)]) NQ(210, x1,ya,z1, x0,ya,z1, x1,yb,z1, x0,yb,z1)
+                if (!g_nuv[((j - 1) & 255) * 256 + (i & 255)]) NQ(210, x0,ya,z0, x1,ya,z0, x0,yb,z0, x1,yb,z0)
+            }
+            #undef NQ
+        }
+    if (v.empty()) return;
+    glDisable(GL_FOG);
+    glDisable(GL_TEXTURE_2D);
+    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_ALPHA_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glVertexPointer(3, GL_FLOAT, sizeof(NV), &v[0].x);
+    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(NV), v[0].c);
+    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)v.size());
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_TEXTURE_2D);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glEnable(GL_FOG);
+}
+
 static void desenhar(Tela* t, bool comHud) {
     float olhoY = pos[1] + ALTURA_OLHOS;
     bool sub = isLiquidId(bloco((int)floorf(pos[0]), (int)floorf(olhoY), (int)floorf(pos[2])));
@@ -1276,9 +1485,28 @@ static void desenhar(Tela* t, bool comHud) {
 
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
-    glRotatef(-pitch, 1, 0, 0);
-    glRotatef(yaw, 0, 1, 0);
-    glTranslatef(-pos[0], -olhoY, -pos[2]);
+    g_tp = optTerceira();
+    float cam[3] = { pos[0], olhoY, pos[2] }, camYaw = yaw, camPitch = pitch;
+    if (g_tp) {   // camera atras (1) ou na frente (2); para antes de entrar em um bloco
+        float yr0 = yaw * PI / 180.0f, pr0 = pitch * PI / 180.0f, sg = g_tp == 1 ? -1.0f : 1.0f;
+        float dd[3] = { sinf(yr0) * cosf(pr0) * sg, sinf(pr0) * sg, -cosf(yr0) * cosf(pr0) * sg };
+        float dist = 0;
+        for (float d = 0.1f; d <= 3.5f; d += 0.1f) {
+            if (solido((int)floorf(pos[0] + dd[0] * d), (int)floorf(olhoY + dd[1] * d), (int)floorf(pos[2] + dd[2] * d))) break;
+            dist = d;
+        }
+        if (dist > 0.3f) dist -= 0.2f;
+        for (int i = 0; i < 3; i++) cam[i] += dd[i] * dist;
+        if (g_tp == 2) { camYaw = yaw + 180.0f; camPitch = -pitch; }
+    } else if (optBalanco() && g_bobAmt > 0.01f) {
+        float s = sinf(g_bobFase), c = fabsf(cosf(g_bobFase));
+        glTranslatef(s * g_bobAmt * 0.03f, -c * g_bobAmt * 0.06f, 0);
+        glRotatef(s * g_bobAmt * 1.2f, 0, 0, 1);
+        glRotatef(c * g_bobAmt * 1.0f, 1, 0, 0);
+    }
+    glRotatef(-camPitch, 1, 0, 0);
+    glRotatef(camYaw, 0, 1, 0);
+    glTranslatef(-cam[0], -cam[1], -cam[2]);
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
@@ -1301,7 +1529,7 @@ static void desenhar(Tela* t, bool comHud) {
             if (m.empty()) continue;
             // pula pedacos que ficam atras de voce (se nao estiver olhando para baixo)
             float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
-            if (pitch < 50 && pitch > -50 && ddx * fx + ddz * fz < -12) continue;
+            if (!g_tp && pitch < 50 && pitch > -50 && ddx * fx + ddz * fz < -12) continue;
             { static const float lim[4] = { 24, 40, 64, 120 };
               if (sqrtf(ddx * ddx + ddz * ddz) > lim[optDist()] + 12) continue; }
             glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &m[0].x);
@@ -1313,7 +1541,9 @@ static void desenhar(Tela* t, bool comHud) {
     // itens soltos e criaturas
     dropsDesenhar(t->atlas);
     mobsDesenhar();
+    if (g_tp && comHud) jogadorDesenhar();
     glBindTexture(GL_TEXTURE_2D, t->atlas);
+    particulasDesenhar();
 
     // agua: translucida, desenhada depois do resto
     glDisable(GL_ALPHA_TEST);
@@ -1325,7 +1555,7 @@ static void desenhar(Tela* t, bool comHud) {
             std::vector<Vertice>& m = malhaAgua[cx][cz];
             if (m.empty()) continue;
             float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
-            if (pitch < 50 && pitch > -50 && ddx * fx + ddz * fz < -12) continue;
+            if (!g_tp && pitch < 50 && pitch > -50 && ddx * fx + ddz * fz < -12) continue;
             glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &m[0].x);
             glTexCoordPointer(2, GL_FLOAT, sizeof(Vertice), &m[0].u);
             glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), m[0].cor);
@@ -1333,6 +1563,7 @@ static void desenhar(Tela* t, bool comHud) {
         }
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
+    if (!sub) nuvensDesenhar();
 
     // rachaduras no bloco que esta sendo quebrado
     if (g_mProg > 0.03f && g_mx >= 0 && sobrevivencia() && comHud) {
@@ -1563,6 +1794,8 @@ void android_main(android_app* app) {
             }
             mobsAtualizar(dt);
             dropsAtualizar(dt);
+            particulasAtualizar(dt);
+            if (g_suaveVal != (optSuave() ? 1 : 0)) construirTudo();   // Smooth Lighting foi ligado/desligado
             desenhar(&t, true);
             eglSwapBuffers(t.display, t.surface);
             if (optFps30()) {
