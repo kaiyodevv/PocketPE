@@ -1788,7 +1788,6 @@ static void abrirMundo(Tela* t) {
     g_diagFn[3] = (unsigned long)&planta; g_diagFn[4] = (unsigned long)&construirChunk;
     g_diagAtivo = true; g_diagQuadros = 0; diagMarca(1);
     g_telaCarga = t;
-    if (g_app && g_app->activity) ANativeActivity_setWindowFlags(g_app->activity, AWINDOW_FLAG_KEEP_SCREEN_ON, 0);   // tela nao apaga enquanto carrega
     g_progresso = telaCarga;
     telaCarga(0.0f);
 
@@ -1821,7 +1820,6 @@ static void abrirMundo(Tela* t) {
     g_dia = 0.22f;
     diagMarca(5);
     g_progresso = 0; g_telaCarga = 0;
-    if (g_app && g_app->activity) ANativeActivity_setWindowFlags(g_app->activity, 0, AWINDOW_FLAG_KEEP_SCREEN_ON);
     pronto = true;
     sujo = true;
     diagMarca(6);
@@ -1837,6 +1835,7 @@ void android_main(android_app* app) {
     app_dummy();
     static Tela t;
     g_app = app;
+    ANativeActivity_setWindowFlags(app->activity, AWINDOW_FLAG_KEEP_SCREEN_ON, 0);   // tela nunca apaga (ligado antes da janela aparecer)
     g_am = app->activity->assetManager;
     t.display = EGL_NO_DISPLAY; t.surface = EGL_NO_SURFACE; t.context = EGL_NO_CONTEXT;
     t.atlas = t.hud = 0; t.largura = t.altura = 1; t.quadros = t.fps = 0; t.inicio = 0;
