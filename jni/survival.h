@@ -5,7 +5,17 @@
 
 // onde esta o desenho de cada item em gui_blocks.png (quadradinho de 16x16)
 static bool itemSprite(int id, float* sx, float* sy) {
+    if (id >= ITEM_FERR0 && id < ITEM_FERR0 + 16) {
+        static const short T[16][2] = {
+            { 64, 448 }, { 96, 448 }, { 112, 448 }, { 400, 448 },      // madeira
+            { 144, 448 }, { 160, 448 }, { 176, 448 }, { 416, 448 },    // pedra
+            { 208, 448 }, { 224, 448 }, { 240, 448 }, { 288, 432 },    // ferro
+            { 256, 448 }, { 272, 448 }, { 288, 448 }, { 432, 448 } };  // diamante
+        *sx = T[id - ITEM_FERR0][0]; *sy = T[id - ITEM_FERR0][1]; return true;
+    }
     switch (id) {
+        case ITEM_GRAVETO:  *sx = 80;  *sy = 448; return true;
+        case ITEM_LINGOTE:  *sx = 352; *sy = 432; return true;
         case ITEM_PENA:     *sx = 80;  *sy = 464; return true;
         case ITEM_COURO:    *sx = 112; *sy = 464; return true;
         case ITEM_POLVORA:  *sx = 64;  *sy = 480; return true;
@@ -15,7 +25,7 @@ static bool itemSprite(int id, float* sx, float* sy) {
     return false;
 }
 
-struct Pilha { int id; int n; };      // id 0 = espaco vazio
+struct Pilha { int id; int n; int dano; };      // id 0 = espaco vazio; dano = desgaste da ferramenta
 #define NSLOT 36
 #define PILHA_MAX 64
 static Pilha g_inv[NSLOT];            // os 5 primeiros sao a barra de blocos
@@ -29,22 +39,46 @@ static int idNaMao() {
 }
 
 // coloca no inventario. devolve quantos NAO couberam
+static bool ehFerr(int id) { return id >= ITEM_FERR0 && id < ITEM_FERR0 + 16; }
+static int ferrMat(int id)  { return (id - ITEM_FERR0) >> 2; }      // 0 madeira 1 pedra 2 ferro 3 diamante
+static int ferrTipo(int id) { return (id - ITEM_FERR0) & 3; }       // 0 picareta 1 pa 2 machado 3 espada
+static const int DURAB[4] = { 59, 131, 250, 1561 };
+static int pilhaMax(int id) { return ehFerr(id) ? 1 : PILHA_MAX; }
+
 static int invAdd(int id, int n) {
+    int mx = pilhaMax(id);
     for (int i = 0; i < NSLOT && n > 0; i++)
-        if (g_inv[i].id == id && g_inv[i].n > 0 && g_inv[i].n < PILHA_MAX) {
-            int c = PILHA_MAX - g_inv[i].n; if (c > n) c = n;
+        if (g_inv[i].id == id && g_inv[i].n > 0 && g_inv[i].n < mx) {
+            int c = mx - g_inv[i].n; if (c > n) c = n;
             g_inv[i].n += c; n -= c;
         }
     for (int i = 0; i < NSLOT && n > 0; i++)
         if (g_inv[i].n <= 0) {
-            int c = n > PILHA_MAX ? PILHA_MAX : n;
-            g_inv[i].id = id; g_inv[i].n = c; n -= c;
+            int c = n > mx ? mx : n;
+            g_inv[i].id = id; g_inv[i].n = c; g_inv[i].dano = 0; n -= c;
         }
     return n;
 }
+static int invContar(int id) { int t = 0; for (int i = 0; i < NSLOT; i++) if (g_inv[i].id == id && g_inv[i].n > 0) t += g_inv[i].n; return t; }
+static void invTirar(int id, int n) {
+    for (int i = NSLOT - 1; i >= 0 && n > 0; i--)
+        if (g_inv[i].id == id && g_inv[i].n > 0) {
+            int c = g_inv[i].n < n ? g_inv[i].n : n;
+            g_inv[i].n -= c; n -= c;
+            if (g_inv[i].n <= 0) { g_inv[i].id = 0; g_inv[i].n = 0; g_inv[i].dano = 0; }
+        }
+}
+static bool invCabe(int id, int n) {   // cabe no inventario?
+    int mx = pilhaMax(id), livre = 0;
+    for (int i = 0; i < NSLOT; i++) {
+        if (g_inv[i].n <= 0) livre += mx;
+        else if (g_inv[i].id == id) livre += mx - g_inv[i].n;
+    }
+    return livre >= n;
+}
 
 static void invGastar(int slot) {
-    if (g_inv[slot].n > 0 && --g_inv[slot].n <= 0) { g_inv[slot].id = 0; g_inv[slot].n = 0; }
+    if (g_inv[slot].n > 0 && --g_inv[slot].n <= 0) { g_inv[slot].id = 0; g_inv[slot].n = 0; g_inv[slot].dano = 0; }
 }
 
 // quanto tempo (em "unidades de dureza") cada bloco demora. Sem ferramentas: dureza * 1,5 s
@@ -59,6 +93,7 @@ static float dureza(unsigned char id) {
         case BLOCK_SANDSTONE: case BLOCK_WOOL: return 0.8f;
         case BLOCK_STONE: return 1.5f;
         case BLOCK_COBBLESTONE: case BLOCK_LOG: case BLOCK_PLANKS: return 2.0f;
+        case BLOCK_CRAFTING_TABLE: return 2.5f;
         case BLOCK_ORE_COAL: case BLOCK_ORE_IRON: case BLOCK_ORE_GOLD: case BLOCK_ORE_DIAMOND:
         case BLOCK_ORE_REDSTONE: case BLOCK_ORE_LAPIS: return 3.0f;
         default: return 1.0f;
@@ -72,9 +107,125 @@ static int dropDoBloco(unsigned char id) {
         case BLOCK_STONE: return BLOCK_COBBLESTONE;
         case BLOCK_LEAVES: case BLOCK_ICE: case BLOCK_SNOW_BLOCK: case BLOCK_GLASS: return 0;
         case BLOCK_ORE_COAL: return ITEM_CARVAO;
+        case BLOCK_ORE_IRON: return ITEM_LINGOTE;      // sem fornalha: o minerio ja solta o lingote
         case BLOCK_ORE_DIAMOND: return ITEM_DIAMANTE;
         default: return id;
     }
+}
+
+// ---------------------------------------------------------------- ferramentas
+static int ferrMao() {   // ferramenta na mao (0 = nenhuma)
+    if (!sobrevivencia() || g_inv[sel].n <= 0 || !ehFerr(g_inv[sel].id)) return 0;
+    return g_inv[sel].id;
+}
+// qual ferramenta e a certa para o bloco: 0 picareta, 1 pa, 2 machado, -1 nenhuma
+static int blocoFerr(unsigned char id) {
+    switch (id) {
+        case BLOCK_STONE: case BLOCK_COBBLESTONE: case BLOCK_SANDSTONE: case BLOCK_ICE:
+        case BLOCK_ORE_COAL: case BLOCK_ORE_IRON: case BLOCK_ORE_GOLD: case BLOCK_ORE_DIAMOND:
+        case BLOCK_ORE_REDSTONE: case BLOCK_ORE_LAPIS: return 0;
+        case BLOCK_DIRT: case BLOCK_GRASS: case BLOCK_SAND: case BLOCK_GRAVEL: case BLOCK_CLAY:
+        case BLOCK_SNOW_BLOCK: return 1;
+        case BLOCK_LOG: case BLOCK_PLANKS: case BLOCK_CRAFTING_TABLE: return 2;
+        default: return -1;
+    }
+}
+// material minimo da picareta para o bloco soltar algo (-1 = qualquer mao)
+static int blocoMatMin(unsigned char id) {
+    switch (id) {
+        case BLOCK_STONE: case BLOCK_COBBLESTONE: case BLOCK_SANDSTONE: case BLOCK_ORE_COAL: return 0;
+        case BLOCK_ORE_IRON: case BLOCK_ORE_LAPIS: return 1;
+        case BLOCK_ORE_GOLD: case BLOCK_ORE_DIAMOND: case BLOCK_ORE_REDSTONE: return 2;
+        default: return -1;
+    }
+}
+static bool colheita(unsigned char id) {   // o bloco solta item com a mao atual?
+    int mn = blocoMatMin(id);
+    if (mn < 0) return true;
+    int m = ferrMao();
+    return m && ferrTipo(m) == 0 && ferrMat(m) >= mn;
+}
+static float velFerr(unsigned char id) {
+    int m = ferrMao();
+    if (!m) return 1.0f;
+    if (ferrTipo(m) == blocoFerr(id)) { static const float v[4] = { 2, 4, 6, 8 }; return v[ferrMat(m)]; }
+    return 1.0f;
+}
+static void ferrDesgaste(int q) {
+    if (!ferrMao()) return;
+    Pilha& p = g_inv[sel];
+    p.dano += q;
+    if (p.dano >= DURAB[ferrMat(p.id)]) {
+        p.id = 0; p.n = 0; p.dano = 0;
+        somTocar("random.pop", 0.8f, 0.6f, CAT_JOGADOR);
+    }
+}
+static float danoArma() {   // dano de um golpe em um mob (gasta a ferramenta)
+    int m = ferrMao();
+    if (!m) return 1.0f;
+    static const float base[4] = { 3, 2, 4, 5 };
+    float d = base[ferrTipo(m)] + ferrMat(m);
+    ferrDesgaste(ferrTipo(m) == 3 ? 1 : 2);
+    return d;
+}
+
+// ---------------------------------------------------------------- receitas
+struct Receita { int res, n; int ing[3][2]; bool mesa; };
+#define MAXREC 24
+static Receita REC[MAXREC];
+static int g_nRec = 0;
+static void receitasIniciar() {
+    if (g_nRec) return;
+    Receita b[3] = {
+        { BLOCK_PLANKS, 4, { { BLOCK_LOG, 1 }, { 0, 0 }, { 0, 0 } }, false },
+        { ITEM_GRAVETO, 4, { { BLOCK_PLANKS, 2 }, { 0, 0 }, { 0, 0 } }, false },
+        { BLOCK_CRAFTING_TABLE, 1, { { BLOCK_PLANKS, 4 }, { 0, 0 }, { 0, 0 } }, false } };
+    for (int i = 0; i < 3; i++) REC[g_nRec++] = b[i];
+    static const int mat[4] = { BLOCK_PLANKS, BLOCK_COBBLESTONE, ITEM_LINGOTE, ITEM_DIAMANTE };
+    static const int qm[4] = { 3, 1, 3, 2 }, qg[4] = { 2, 2, 2, 1 };   // material e gravetos por tipo
+    for (int m = 0; m < 4; m++)
+        for (int t = 0; t < 4; t++) {
+            Receita r = { ITEM_FERR0 + m * 4 + t, 1, { { mat[m], qm[t] }, { ITEM_GRAVETO, qg[t] }, { 0, 0 } }, true };
+            REC[g_nRec++] = r;
+        }
+}
+static const char* nomeItem(int id) {
+    static char b[32];
+    static const char* M[4] = { "Wooden", "Stone", "Iron", "Diamond" };
+    static const char* T[4] = { "Pickaxe", "Shovel", "Axe", "Sword" };
+    if (ehFerr(id)) { snprintf(b, sizeof(b), "%s %s", M[ferrMat(id)], T[ferrTipo(id)]); return b; }
+    switch (id) {
+        case BLOCK_PLANKS: return "Planks";
+        case BLOCK_CRAFTING_TABLE: return "Crafting Table";
+        case ITEM_GRAVETO: return "Sticks";
+    }
+    return "Item";
+}
+static bool mesaPerto() {   // ha uma mesa de trabalho a ate 3 blocos?
+    int px = (int)floorf(pos[0]), py = (int)floorf(pos[1]), pz = (int)floorf(pos[2]);
+    for (int x = px - 3; x <= px + 3; x++)
+        for (int y = py - 2; y <= py + 3; y++)
+            for (int z = pz - 3; z <= pz + 3; z++)
+                if (dentroXZ(x, z) && y >= 0 && y < WORLD_H && bloco(x, y, z) == BLOCK_CRAFTING_TABLE) return true;
+    return false;
+}
+static bool podeFabricar(const Receita& r, bool mesa) {
+    if (r.mesa && !mesa) return false;
+    for (int k = 0; k < 3; k++)
+        if (r.ing[k][0] && invContar(r.ing[k][0]) < r.ing[k][1]) return false;
+    return true;
+}
+static bool fabricar(int i) {
+    if (i < 0 || i >= g_nRec) return false;
+    const Receita& r = REC[i];
+    if (!podeFabricar(r, mesaPerto())) return false;
+    // tira os ingredientes antes de checar o espaco (o resultado pode ocupar o lugar liberado)
+    Pilha copia[NSLOT]; memcpy(copia, g_inv, sizeof(copia));
+    for (int k = 0; k < 3; k++) if (r.ing[k][0]) invTirar(r.ing[k][0], r.ing[k][1]);
+    if (!invCabe(r.res, r.n)) { memcpy(g_inv, copia, sizeof(copia)); return false; }
+    invAdd(r.res, r.n);
+    somTocar("random.pop", 0.7f, 1.1f, CAT_JOGADOR);
+    return true;
 }
 
 // ---------------------------------------------------------------- itens soltos no chao
