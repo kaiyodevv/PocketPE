@@ -10,7 +10,10 @@ enum { M_PORCO, M_VACA, M_OVELHA, M_GALINHA, M_ZUMBI, M_CREEPER, M_NTIPOS };
 #define RAD2DEG 57.2957795f
 
 // itens que nao sao blocos (numeros a partir de 256)
-enum { ITEM_PENA = 256, ITEM_COURO, ITEM_POLVORA, ITEM_CARVAO, ITEM_DIAMANTE, ITEM_FIM };
+enum { ITEM_PENA = 256, ITEM_COURO, ITEM_POLVORA, ITEM_CARVAO, ITEM_DIAMANTE, ITEM_GRAVETO, ITEM_LINGOTE,
+       ITEM_FERR0,                       // 16 ferramentas: ITEM_FERR0 + material*4 + tipo (0 picareta, 1 pa, 2 machado, 3 espada)
+       ITEM_FIM = ITEM_FERR0 + 16 };
+static float danoArma();                                                       // survival.h
 static void soltar(int id, int n, float x, float y, float z, float forca);   // survival.h
 static float mRand() { return (rand() & 0x7FFF) / 32768.0f; }                 // 0..1
 static float mRand(float a, float b) { return a + (b - a) * mRand(); }
@@ -254,7 +257,7 @@ static bool atacarMob() {
     if (best < 0) return false;
     if (distBlocoRaio(o, d, bt) < bt) return false;
     Mob& m = g_mob[best];
-    danoMob(m, modoAtual == 1 ? 1000.0f : 1.0f, pos[0], pos[2]);
+    danoMob(m, modoAtual == 1 ? 1000.0f : (m.inv > 0 ? 0.0f : danoArma()), pos[0], pos[2]);
     return true;
 }
 
