@@ -119,11 +119,11 @@ static char g_diagArq[560] = "";
 static int diagHeapKB() { struct mallinfo mi = mallinfo(); return (int)(mi.uordblks / 1024); }
 static void diagMarca(int p) {
     g_passo = p;
-    if (g_diagAtivo && g_diagArq[0]) { FILE* f = fopen(g_diagArq, "w"); if (f) { fprintf(f, "%d 0 0 %d", p, diagHeapKB()); fclose(f); } }
+    if (g_diagAtivo && g_diagArq[0]) { FILE* f = fopen(g_diagArq, "w"); if (f) { fprintf(f, "%d 0 0 0", p); fclose(f); } }
 }
 static void diagSinal(int s, siginfo_t* si, void*) {
     FILE* f = fopen(g_diagArq, "w");
-    if (f) { fprintf(f, "%d %d %lx %d", (int)g_passo, s, si ? (unsigned long)si->si_addr : 0UL, diagHeapKB()); fclose(f); }
+    if (f) { fprintf(f, "%d %d %lx 0", (int)g_passo, s, si ? (unsigned long)si->si_addr : 0UL); fclose(f); }
     signal(s, SIG_DFL);
     raise(s);
 }
@@ -133,7 +133,7 @@ static void diagIniciar() {
     FILE* f = fopen(g_diagArq, "r");
     if (f) {
         int p = 0, s = 0, kb = 0; unsigned long ad = 0;
-        if (fscanf(f, "%d %d %lx %d", &p, &s, &ad, &kb) >= 2) snprintf(g_diagTexto, sizeof(g_diagTexto), "Crash step %d sig %d addr %lx mem %dK", p, s, ad, kb);
+        if (fscanf(f, "%d %d %lx %d", &p, &s, &ad, &kb) >= 2) snprintf(g_diagTexto, sizeof(g_diagTexto), "Crash step %d sig %d addr %lx", p, s, ad);
         fclose(f);
         remove(g_diagArq);
     }
@@ -784,7 +784,7 @@ static void telaTitulo() {
     }
     jogador3d(scx, top, 58, 25.0f * sinf(U.t * 0.8f));
     botao(scx - 25, top + 58 + 2, 50, 16, "Skins", true, 1, 2);
-    if (g_diagTexto[0]) txt(2, VH - 9, g_diagTexto, 0xFF4040FFu);
+    if (g_diagTexto[0]) txt(2, VH - 19, g_diagTexto, 0xFF4040FFu);
     // copyright
     const char* c = "\xff" "Mojang AB";
     txt(VW - tw(c) - 2, VH - 9, c, C_WHITE);
