@@ -107,6 +107,37 @@ static UI U;
 static WInfo g_w[40];
 static int g_nw = 0;
 static char g_dir[500] = "";
+
+// ---- diagnostico de travamentos: guarda "em que passo estava" e mostra no titulo na proxima vez
+#include <signal.h>
+static char g_diagTexto[100] = "";
+static volatile int g_passo = 0;
+static bool g_diagAtivo = false;
+static int g_diagQuadros = 0;
+static char g_diagArq[560] = "";
+static void diagMarca(int p) {
+    g_passo = p;
+    if (g_diagAtivo && g_diagArq[0]) { FILE* f = fopen(g_diagArq, "w"); if (f) { fprintf(f, "%d 0", p); fclose(f); } }
+}
+static void diagSinal(int s) {
+    FILE* f = fopen(g_diagArq, "w");
+    if (f) { fprintf(f, "%d %d", (int)g_passo, s); fclose(f); }
+    signal(s, SIG_DFL);
+    raise(s);
+}
+static void diagFim() { g_diagAtivo = false; if (g_diagArq[0]) remove(g_diagArq); }
+static void diagIniciar() {
+    snprintf(g_diagArq, sizeof(g_diagArq), "%s/diag.txt", g_dir);
+    FILE* f = fopen(g_diagArq, "r");
+    if (f) {
+        int p = 0, s = 0;
+        if (fscanf(f, "%d %d", &p, &s) == 2) snprintf(g_diagTexto, sizeof(g_diagTexto), "Last crash: step %d signal %d", p, s);
+        fclose(f);
+        remove(g_diagArq);
+    }
+    signal(SIGSEGV, diagSinal); signal(SIGABRT, diagSinal); signal(SIGBUS, diagSinal);
+    signal(SIGFPE, diagSinal); signal(SIGILL, diagSinal);
+}
 static const char* NOME_JOGADOR = "Kaiozinn_";
 
 struct Hooks {
@@ -572,6 +603,7 @@ static void uiRecursos() {      // chamar sempre que o contexto OpenGL for (re)c
 static void uiIniciar(const char* dir) {   // uma vez so, no comeco do programa
     memset(&U, 0, sizeof(U));
     strncpy(g_dir, dir, sizeof(g_dir) - 1);
+    diagIniciar();
     escolheSplash();
     optCarregar();
     listaCarregar();
@@ -748,6 +780,7 @@ static void telaTitulo() {
     }
     jogador3d(scx, top, 58, 25.0f * sinf(U.t * 0.8f));
     botao(scx - 25, top + 58 + 2, 50, 16, "Skins", true, 1, 2);
+    if (g_diagTexto[0]) txt(2, VH - 9, g_diagTexto, 0xFF4040FFu);
     // copyright
     const char* c = "\xff" "Mojang AB";
     txt(VW - tw(c) - 2, VH - 9, c, C_WHITE);
