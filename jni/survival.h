@@ -21,6 +21,9 @@ static bool itemSprite(int id, float* sx, float* sy) {
         case ITEM_POLVORA:  *sx = 64;  *sy = 480; return true;
         case ITEM_CARVAO:   *sx = 0;   *sy = 464; return true;
         case ITEM_DIAMANTE: *sx = 400; *sy = 432; return true;
+        case ITEM_OSSO:     *sx = 496; *sy = 464; return true;
+        case ITEM_FLECHA:   *sx = 480; *sy = 448; return true;
+        case ITEM_FIO:      *sx = 464; *sy = 448; return true;
     }
     return false;
 }
@@ -198,6 +201,9 @@ static const char* nomeItem(int id) {
         case BLOCK_PLANKS: return "Planks";
         case BLOCK_CRAFTING_TABLE: return "Crafting Table";
         case ITEM_GRAVETO: return "Sticks";
+        case ITEM_OSSO: return "Bone";
+        case ITEM_FLECHA: return "Arrow";
+        case ITEM_FIO: return "String";
     }
     return "Item";
 }
