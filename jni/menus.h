@@ -397,6 +397,7 @@ static const Linha L_CTRL[] = {
     { "Japanese Layout", 0, 'b', OFFON, 2, 0, 0, 0 },
     { "Classic Item Pick", 0, 'b', OFFON, 2, 0, 0, 0 },
     { "Control Scheme", 0, 'o', { "Layout 1" }, 1, 0, 0, 0 },
+    { "Crosshair", 0, 'c', { "Cross", "Circle" }, 2, 0, 0, 0 },
 };
 static const Linha L_GFX[] = {
     { "View Distance", "Graphics", 'c', { "Tiny", "Short", "Normal", "Far" }, 4, 0, 0, 2 },
@@ -462,6 +463,7 @@ static bool  optContorno()  { return g_opt[0][7] != 0; }
 static bool  optSemHud()    { return g_opt[0][8] != 0; }
 static float optOpac()      { return g_opt[0][10] / 10.0f; }
 static float optHudTam()    { static const float k[4] = { 1.0f, 1.15f, 1.3f, 1.5f }; return k[g_opt[0][11] & 3]; }
+static bool  optCirculo()   { return g_opt[1][6] != 0; }
 static int   optDist()      { return g_opt[2][0]; }                      // 0 tiny .. 3 far
 static float optBrilho()    { return g_opt[2][7] / 10.0f; }
 static bool  optFps30()     { return g_opt[2][8] != 0; }
