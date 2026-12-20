@@ -141,12 +141,12 @@ static const signed char AOT[6][4][9] = {
 {{0,-1,0,-1,0,0,0,0,-1},{0,-1,0,1,0,0,0,0,-1},{0,-1,0,-1,0,0,0,0,1},{0,-1,0,1,0,0,0,0,1}}};
 static int g_aoPct[4] = {100,100,100,100};
 static int g_aoOn = 0;
-static int aoSolido(int x, int y, int z) {
+__attribute__((noinline)) static int aoSolido(int x, int y, int z) {
     if (x < 0 || z < 0 || y < 0 || x >= WORLD_W || z >= WORLD_D || y >= WORLD_H) return 0;
     unsigned char id = mundo.blocos[x][z][y];
     return (!vazio(id) && !isLiquidId(id)) ? 1 : 0;
 }
-static void aoCalcular(int x, int y, int z, int f) {
+__attribute__((noinline)) static void aoCalcular(int x, int y, int z, int f) {
     for (int k = 0; k < 4; k++) {
         const signed char* t = AOT[f][k];
         int bx = x + t[0], by = y + t[1], bz = z + t[2];
@@ -1832,7 +1832,7 @@ void android_main(android_app* app) {
             dropsAtualizar(dt);
             particulasAtualizar(dt);
             diagMarca(14);
-            if (g_suaveVal != (optSuave() ? 1 : 0)) construirTudo();   // Smooth Lighting foi ligado/desligado
+            if (g_suaveVal != (optSuave() ? 1 : 0)) { g_diagAtivo = true; g_diagQuadros = 0; construirTudo(); }   // Smooth Lighting foi ligado/desligado
             desenhar(&t, true);
             diagMarca(30);
             if (g_diagAtivo && ++g_diagQuadros >= 5) diagFim();
