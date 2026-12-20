@@ -34,15 +34,25 @@ static std::vector<Vertice> malha[CHUNKS][CHUNKS];
 static std::vector<Vertice> malhaAgua[CHUNKS][CHUNKS];
 
 //=== LOGICA (sem OpenGL)
+static void (*g_progresso)(float) = 0;   // chamado durante a geracao para atualizar a barra de loading
 static void gerarMundo(long semente) {
+    const float total = (float)(CHUNKS * CHUNKS);
     worldGenInit(semente, 0);
+    int feito = 0;
     for (int x = 0; x < CHUNKS; x++)
-        for (int z = 0; z < CHUNKS; z++) chunkGenerateTerrain(&mundo, x, z);
+        for (int z = 0; z < CHUNKS; z++) {
+            chunkGenerateTerrain(&mundo, x, z);
+            if (g_progresso) g_progresso(0.05f + 0.30f * (++feito) / total);
+        }
+    feito = 0;
     for (int x = 0; x < CHUNKS; x++)
-        for (int z = 0; z < CHUNKS; z++)
+        for (int z = 0; z < CHUNKS; z++) {
             for (int fase = 0; !chunkPostProcessPhase(&mundo, x, z, fase); fase++) {}
+            if (g_progresso) g_progresso(0.35f + 0.45f * (++feito) / total);
+        }
     worldGenFree();
 }
+
 
 // Blocos que nao sao cubos: nao desenha, nao colide, nao da para mirar
 static bool vazio(unsigned char id) {
@@ -207,9 +217,14 @@ static void construirChunk(int cx, int cz) {
         }
 }
 
+
 static void construirTudo() {
+    int feito = 0;
     for (int cx = 0; cx < CHUNKS; cx++)
-        for (int cz = 0; cz < CHUNKS; cz++) construirChunk(cx, cz);
+        for (int cz = 0; cz < CHUNKS; cz++) {
+            construirChunk(cx, cz);
+            if (g_progresso) g_progresso(0.80f + 0.18f * (++feito) / (float)(CHUNKS * CHUNKS));
+        }
 }
 
 // Depois de mudar um bloco, refaz o pedaco dele (e o vizinho, se estiver na borda)
@@ -1234,14 +1249,26 @@ static void hookTeclado(bool mostrar) {
     else ANativeActivity_hideSoftInput(g_app->activity, 0);
 }
 
-static void abrirMundo(Tela* t) {
-    // tela de carregamento
+static Tela* g_telaCarga = 0;
+static void telaCarga(float f) {   // fundo, texto e barra verde de progresso
+    if (!g_telaCarga) return;
+    if (f < 0) f = 0; if (f > 1) f = 1;
     uiComeco();
     fundo(0.016f);
     rect(0, 0, VW, VH, 0x90000000u);
-    txtCentro(VW / 2, VH / 2 - 4, "Generating level...", C_WHITE);
+    txtCentro(VW / 2, VH / 2 - 12, "Generating level...", C_WHITE);
+    float bw = 100, bh = 4, bx = VW / 2 - bw / 2, by = VH / 2 + 2;
+    rect(bx - 1, by - 1, bw + 2, bh + 2, 0xFF000000u);
+    rect(bx, by, bw, bh, 0xFF505050u);
+    rect(bx, by, bw * f, bh, 0xFF40E040u);
     uiFim();
-    eglSwapBuffers(t->display, t->surface);
+    eglSwapBuffers(g_telaCarga->display, g_telaCarga->surface);
+}
+
+static void abrirMundo(Tela* t) {
+    g_telaCarga = t;
+    g_progresso = telaCarga;
+    telaCarga(0.0f);
 
     const WInfo& w = g_pendente;
     caminhoMundo(w.id, caminhoSave, sizeof(caminhoSave));
@@ -1254,6 +1281,7 @@ static void abrirMundo(Tela* t) {
     sel = 0;
     barra[0] = BLOCK_GRASS; barra[1] = BLOCK_DIRT; barra[2] = BLOCK_STONE; barra[3] = BLOCK_SAND; barra[4] = BLOCK_LOG;
     bool ok = !g_pendenteNovo && carregarMundo(caminhoSave);
+    if (ok) telaCarga(0.7f);
     if (!ok) {
         memset(&mundo, 0, sizeof(mundo));
         gerarMundo(w.semente);
@@ -1262,7 +1290,9 @@ static void abrirMundo(Tela* t) {
     }
     construirTudo();
     vidaJog = 20.0f; yTopoQueda = pos[1];
+    telaCarga(0.99f);
     mobsIniciar();
+    g_progresso = 0; g_telaCarga = 0;
     pronto = true;
     sujo = true;
     salvarMundo(caminhoSave);
