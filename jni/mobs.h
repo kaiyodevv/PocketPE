@@ -497,11 +497,11 @@ static void mobsAtualizar(float dt) {
 
 // ---------------------------------------------------------------- modelos (caixas com pernas, do projeto de PSP)
 struct MV { float x, y, z, nx, ny, nz, u, v; };
-enum { R_CABECA, R_CORPO_PLANO, R_CORPO, R_PERNA_A, R_PERNA_B, R_ASA_A, R_ASA_B, R_BRACO_A, R_BRACO_B };
+enum { R_CABECA, R_CORPO_PLANO, R_CORPO, R_PERNA_A, R_PERNA_B, R_ASA_A, R_ASA_B, R_BRACO_A, R_BRACO_B, R_BRACOJ_A, R_BRACOJ_B };
 struct Parte { int papel; float px, py, pz; std::vector<MV> v; };
 struct Modelo { std::vector<Parte> partes; int tex; };
 static Modelo g_modelo[M_NTIPOS];
-static Modelo g_modeloLa;
+static Modelo g_modeloLa, g_modeloJog;
 static bool g_modelosOk = false;
 
 static void caixa(Parte& P, float x0, float y0, float z0, float x1, float y1, float z1,
@@ -596,6 +596,14 @@ static void mobsModelos() {
     parte(*M, R_BRACO_B, 5, 2, 0, -1, -2, -2, 3, 10, 2, 40, 16, 4, 12, 4, true);
     parte(*M, R_PERNA_A, -2, 12, 0, -2, 0, -2, 2, 12, 2, 0, 16, 4, 12, 4);
     parte(*M, R_PERNA_B, 2, 12, 0, -2, 0, -2, 2, 12, 2, 0, 16, 4, 12, 4, true);
+    // jogador (mesmas caixas do zumbi, bracos pendurados; a textura e a skin escolhida)
+    M = &g_modeloJog; M->tex = -1;
+    parte(*M, R_CABECA, 0, 0, 0, -4, -8, -4, 4, 0, 4, 0, 0, 8, 8, 8);
+    parte(*M, R_CORPO, 0, 0, 0, -4, 0, -2, 4, 12, 2, 16, 16, 8, 12, 4);
+    parte(*M, R_BRACOJ_A, -5, 2, 0, -3, -2, -2, 1, 10, 2, 40, 16, 4, 12, 4);
+    parte(*M, R_BRACOJ_B, 5, 2, 0, -1, -2, -2, 3, 10, 2, 40, 16, 4, 12, 4, true);
+    parte(*M, R_PERNA_A, -2, 12, 0, -2, 0, -2, 2, 12, 2, 0, 16, 4, 12, 4);
+    parte(*M, R_PERNA_B, 2, 12, 0, -2, 0, -2, 2, 12, 2, 0, 16, 4, 12, 4, true);
     // creeper
     M = &g_modelo[M_CREEPER]; M->tex = 6;
     parte(*M, R_CABECA, 0, 6, 0, -4, -8, -4, 4, 0, 4, 0, 0, 8, 8, 8);
@@ -624,7 +632,7 @@ static void mobsRecursos() {
 }
 
 static void desenhaModelo(const Modelo& M, const Mob& m, float pend, float hx, float hy, float bob, bool zumbi) {
-    glBindTexture(GL_TEXTURE_2D, g_mtx[M.tex].id);
+    glBindTexture(GL_TEXTURE_2D, M.tex < 0 ? U.skin.id : g_mtx[M.tex].id);
     for (size_t i = 0; i < M.partes.size(); i++) {
         const Parte& P = M.partes[i];
         float rx = 0, ry = 0, rz = 0;
@@ -635,6 +643,8 @@ static void desenhaModelo(const Modelo& M, const Mob& m, float pend, float hx, f
             case R_PERNA_B: rx = -pend; break;
             case R_ASA_A: rz = bob; break;
             case R_ASA_B: rz = -bob; break;
+            case R_BRACOJ_A: rx = -pend * 0.7f; break;
+            case R_BRACOJ_B: rx = pend * 0.7f; break;
             case R_BRACO_A: case R_BRACO_B: {
                 float s = P.papel == R_BRACO_A ? 1.0f : -1.0f;
                 rx = -1.5708f - s * sinf(m.idade * 4.0f) * 0.05f;
@@ -684,7 +694,7 @@ static void mobsDesenhar() {
         if (!m.vivo) continue;
         float dx = m.p[0] - pos[0], dz = m.p[2] - pos[2];
         if (dx * dx + dz * dz > 50 * 50) continue;
-        if (pitch < 55 && pitch > -55 && dx * fx + dz * fz < -2.5f) continue;
+        if (!g_tp && pitch < 55 && pitch > -55 && dx * fx + dz * fz < -2.5f) continue;
 
         const Modelo& M = g_modelo[m.tipo];
         float pend = cosf(m.wp * 0.6662f) * 1.4f * m.ws;
@@ -725,6 +735,54 @@ static void mobsDesenhar() {
         if (piscar) glEnable(GL_LIGHTING);
         glPopMatrix();
     }
+
+    glDisable(GL_LIGHTING);
+    glDisable(GL_LIGHT0);
+    glDisable(GL_NORMALIZE);
+    glDisable(GL_COLOR_MATERIAL);
+    glDisableClientState(GL_NORMAL_ARRAY);
+    glEnableClientState(GL_COLOR_ARRAY);
+    glColor4f(1, 1, 1, 1);
+    glEnable(GL_CULL_FACE);
+}
+
+// o proprio jogador, visto de fora (opcao Third Person)
+static void jogadorDesenhar() {
+    if (!U.skin.id) return;
+    mobsModelos();
+    static const float amb[4] = { 0.42f, 0.42f, 0.42f, 1 }, zero[4] = { 0, 0, 0, 1 };
+    static const float dif[4] = { 0.62f, 0.62f, 0.62f, 1 }, luz[4] = { 0.3f, 1.0f, 0.5f, 0 };
+    glBindTexture(GL_TEXTURE_2D, U.skin.id);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_TEXTURE_2D);
+    glEnable(GL_ALPHA_TEST);
+    glAlphaFunc(GL_GREATER, 0.5f);
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+    glEnable(GL_NORMALIZE);
+    glEnable(GL_COLOR_MATERIAL);
+    glLightModelfv(GL_LIGHT_MODEL_AMBIENT, amb);
+    glLightfv(GL_LIGHT0, GL_AMBIENT, zero);
+    glLightfv(GL_LIGHT0, GL_DIFFUSE, dif);
+    glLightfv(GL_LIGHT0, GL_POSITION, luz);
+    glDisableClientState(GL_COLOR_ARRAY);
+    glEnableClientState(GL_NORMAL_ARRAY);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+
+    float pend = optAnimaPers() ? cosf(g_jwp * 0.6662f) * 1.4f * g_jws : 0.0f;
+    float hx = -pitch * DEG2RAD;
+    Mob dummy; memset(&dummy, 0, sizeof(dummy));
+    float s = 1.0f / 16.0f;
+    glPushMatrix();
+    glTranslatef(pos[0], pos[1], pos[2]);
+    glRotatef(yaw, 0, 1, 0);
+    glScalef(-s, -s, s);
+    glTranslatef(0, -24.125f, 0);
+    if (flashJog > 0) glColor4f(1, 0.55f, 0.55f, 1); else glColor4f(1, 1, 1, 1);
+    desenhaModelo(g_modeloJog, dummy, pend, hx, 0, 0, false);
+    glPopMatrix();
 
     glDisable(GL_LIGHTING);
     glDisable(GL_LIGHT0);
