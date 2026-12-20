@@ -612,7 +612,8 @@ enum { P_NADA, P_CIMA, P_BAIXO, P_ESQ, P_DIR, P_PULO, P_PAUSA, P_SLOT, P_MAIS,
 
 struct Dedo {
     bool ativo; int papel, extra;
-    float x, y, mov;
+    float x, y, mov, sx, sy;
+    bool arrasta;   // o dedo saiu do lugar (passou da folga): agora e arrastar para olhar
     double t0, ultimoAcao;
     bool quebrou;
 };
@@ -630,7 +631,7 @@ struct Tela {
 };
 
 // quanto o dedo pode se mexer (tremer) e ainda contar como "parado"; cresce com a largura da tela
-static float movLim(int largura) { float v = largura * 0.04f; return v < 14.0f ? 14.0f : v; }
+static float movLim(int largura) { float v = largura * 0.05f; return v < 14.0f ? 14.0f : v; }
 
 static double agora() {
     timespec ts;
@@ -913,7 +914,7 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
         if (id < 0 || id >= 10) return 1;
         float x = AMotionEvent_getX(ev, idx), y = AMotionEvent_getY(ev, idx);
         Dedo& d = t->dedos[id];
-        d.ativo = true; d.x = x; d.y = y; d.mov = 0; d.t0 = agora();
+        d.ativo = true; d.x = x; d.y = y; d.mov = 0; d.sx = x; d.sy = y; d.arrasta = false; d.t0 = agora();
         d.ultimoAcao = 0; d.quebrou = false; d.extra = 0; d.papel = P_NADA;
         d.papel = papelPara(t, x, y, &d.extra);
         if (d.papel == P_OLHAR && optCirculo()) {
@@ -944,12 +945,16 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
             float x = AMotionEvent_getX(ev, i), y = AMotionEvent_getY(ev, i);
             float ddx = x - d.x, ddy = y - d.y;
             if (d.papel == P_OLHAR && !t->inventario && !t->pausado) {
-                float k = 0.35f * optSens() / 100.0f;
-                yaw += ddx * k;
-                pitch -= ddy * k;
-                if (pitch > 89) pitch = 89;
-                if (pitch < -89) pitch = -89;
-                d.mov += fabsf(ddx) + fabsf(ddy);
+                // folga: tremidinha do dedo parado nao mexe a camera (segurar para quebrar bloco)
+                if (!d.arrasta && (fabsf(x - d.sx) > movLim(t->largura) || fabsf(y - d.sy) > movLim(t->largura))) d.arrasta = true;
+                if (d.arrasta) {
+                    float k = 0.35f * optSens() / 100.0f;
+                    yaw += ddx * k;
+                    pitch -= ddy * k;
+                    if (pitch > 89) pitch = 89;
+                    if (pitch < -89) pitch = -89;
+                    d.mov += fabsf(ddx) + fabsf(ddy);
+                }
             }
             if (d.papel == P_OLHAR && g_mirAtivo && optCirculo()) {
                 g_mirPx = x; g_mirPy = y;
@@ -962,7 +967,7 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
         if (id >= 0 && id < 10 && t->dedos[id].ativo) {
             Dedo& d = t->dedos[id];
             // toque rapido sem arrastar = colocar bloco
-            if (d.papel == P_OLHAR && !d.quebrou && d.mov < movLim(t->largura) && agora() - d.t0 < 0.3 &&
+            if (d.papel == P_OLHAR && !d.quebrou && !d.arrasta && agora() - d.t0 < 0.3 &&
                 !t->inventario && !t->pausado) {
                 colocar();
                 if (g_abrirCraft) { g_abrirCraft = false; t->inventario = true; g_aba = 1; g_scroll = 0; somClique(); }
@@ -1898,10 +1903,10 @@ void android_main(android_app* app) {
                 bool minerando = false;
                 for (int i = 0; i < 10; i++) {
                     Dedo& d = t.dedos[i];
-                    if (!d.ativo || d.papel != P_OLHAR || d.mov >= movLim(t.largura)) continue;
+                    if (!d.ativo || d.papel != P_OLHAR) continue;
                     if (sobrevivencia()) {
                         if (n - d.t0 > 0.25) { minerando = true; d.quebrou = true; }
-                    } else if (n - d.t0 > 0.4 && n - d.ultimoAcao > 0.3) {
+                    } else if (!d.arrasta && n - d.t0 > 0.4 && n - d.ultimoAcao > 0.3) {
                         quebrar();
                         d.quebrou = true;
                         d.ultimoAcao = n;
