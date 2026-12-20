@@ -749,6 +749,7 @@ static Ret rBotao(const Tela* t, int p) {
     if (p == P_BAIXO) y += passo;
     if (p == P_ESQ) x -= passo;
     if (p == P_DIR) x += passo;
+    if (p == P_PULO && optPuloDireita()) { x = t->largura - m - passo; y = cy; }
     if (p == P_PAUSA) { Ret r = { t->largura - bs - 0.02f * H, 0.02f * H, bs, bs }; return r; }
     Ret r = { x - bs / 2, y - bs / 2, bs, bs };
     return r;
@@ -954,6 +955,17 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
                     if (pitch > 89) pitch = 89;
                     if (pitch < -89) pitch = -89;
                     d.mov += fabsf(ddx) + fabsf(ddy);
+                }
+            }
+            // deslizar o dedo de um botao de andar/pular para outro troca o botao (solta o anterior)
+            if (d.papel >= P_CIMA && d.papel <= P_PULO) {
+                int novo = P_NADA;
+                for (int p = P_CIMA; p <= P_PULO; p++) if (dentro(rBotao(t, p), x, y)) { novo = p; break; }
+                if (novo != P_NADA) d.papel = novo;
+                else {   // fora de todos os botoes: solta so se saiu bem longe do botao atual
+                    Ret r = rBotao(t, d.papel);
+                    float mg = r.w * 0.35f;
+                    if (x < r.x - mg || x > r.x + r.w + mg || y < r.y - mg || y > r.y + r.h + mg) d.papel = P_NADA;
                 }
             }
             if (d.papel == P_OLHAR && g_mirAtivo && optCirculo()) {
