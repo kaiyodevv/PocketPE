@@ -504,15 +504,20 @@ static void colocar() {
 
 // sobrevivencia: segurar o dedo na tela quebra o bloco aos poucos (ou bate no mob)
 static int g_mx = -1, g_my = 0, g_mz = 0;
-static float g_mProg = 0, g_mSom = 0;
+static float g_mProg = 0, g_mSom = 0, g_mTroca = 0;
 static void minerar(float dt, bool ativo) {
     if (!ativo || vidaJog <= 0) { g_mProg = 0; g_mx = -1; return; }
     if (atacarMob()) { g_mProg = 0; g_mx = -1; return; }
     Alvo a = mirar();
-    if (!a.ok) { g_mProg = 0; g_mx = -1; return; }
+    if (!a.ok) { if (g_mx >= 0 && g_mTroca < 0.35f) { g_mTroca += dt; return; } g_mProg = 0; g_mx = -1; return; }
     unsigned char id = mundo.blocos[a.x][a.z][a.y];
     if (id == BLOCK_BEDROCK) { g_mProg = 0; g_mx = -1; return; }
-    if (a.x != g_mx || a.y != g_my || a.z != g_mz) { g_mx = a.x; g_my = a.y; g_mz = a.z; g_mProg = 0; g_mSom = 0; }
+    if (a.x != g_mx || a.y != g_my || a.z != g_mz) {
+        // mira saiu do bloco: espera um pouquinho antes de zerar (o dedo/mira treme)
+        if (g_mx >= 0 && g_mTroca < 0.35f) { g_mTroca += dt; return; }
+        g_mx = a.x; g_my = a.y; g_mz = a.z; g_mProg = 0; g_mSom = 0;
+    }
+    g_mTroca = 0;
     float tempo = dureza(id) * 1.5f / velFerr(id);
     if (!colheita(id)) tempo *= 3.3f;   // sem a ferramenta certa demora bem mais
     if (tempo < 0.15f) tempo = 0.15f;
@@ -623,6 +628,9 @@ struct Tela {
     bool pausado, inventario;
     Dedo dedos[10];
 };
+
+// quanto o dedo pode se mexer (tremer) e ainda contar como "parado"; cresce com a largura da tela
+static float movLim(int largura) { float v = largura * 0.04f; return v < 14.0f ? 14.0f : v; }
 
 static double agora() {
     timespec ts;
@@ -954,7 +962,7 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
         if (id >= 0 && id < 10 && t->dedos[id].ativo) {
             Dedo& d = t->dedos[id];
             // toque rapido sem arrastar = colocar bloco
-            if (d.papel == P_OLHAR && !d.quebrou && d.mov < 12 && agora() - d.t0 < 0.3 &&
+            if (d.papel == P_OLHAR && !d.quebrou && d.mov < movLim(t->largura) && agora() - d.t0 < 0.3 &&
                 !t->inventario && !t->pausado) {
                 colocar();
                 if (g_abrirCraft) { g_abrirCraft = false; t->inventario = true; g_aba = 1; g_scroll = 0; somClique(); }
@@ -1890,7 +1898,7 @@ void android_main(android_app* app) {
                 bool minerando = false;
                 for (int i = 0; i < 10; i++) {
                     Dedo& d = t.dedos[i];
-                    if (!d.ativo || d.papel != P_OLHAR || d.mov >= 12) continue;
+                    if (!d.ativo || d.papel != P_OLHAR || d.mov >= movLim(t.largura)) continue;
                     if (sobrevivencia()) {
                         if (n - d.t0 > 0.25) { minerando = true; d.quebrou = true; }
                     } else if (n - d.t0 > 0.4 && n - d.ultimoAcao > 0.3) {
