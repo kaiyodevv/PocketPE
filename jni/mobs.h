@@ -238,9 +238,8 @@ static float distBlocoRaio(const float* o, const float* d, float maxT) {
 
 // Bate no mob que esta na mira (se houver e nao tiver um bloco na frente). true = bateu
 static bool atacarMob() {
-    float yr = yaw * PI / 180.0f, pr = pitch * PI / 180.0f;
     float o[3] = { pos[0], pos[1] + ALTURA_OLHOS, pos[2] };
-    float d[3] = { sinf(yr) * cosf(pr), sinf(pr), -cosf(yr) * cosf(pr) };
+    float d[3]; raioMira(d);
     int best = -1; float bt = 3.6f;
     for (int i = 0; i < MAXMOB; i++) {
         Mob& m = g_mob[i];
