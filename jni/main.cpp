@@ -100,6 +100,8 @@ static int textura(unsigned char id, int face, bool nevado, unsigned* cor) {
         case BLOCK_CACTUS: return face == 4 ? 69 : face == 5 ? 71 : 70;
         case BLOCK_PUMPKIN: return face >= 4 ? 102 : 118;
         case BLOCK_WOOL: return 64;
+        case BLOCK_PLANKS: return 4;
+        case BLOCK_CRAFTING_TABLE: return face == 4 ? 43 : face == 5 ? 4 : (face & 1) ? 59 : 60;
         case BLOCK_ORE_COAL: return 34;
         case BLOCK_ORE_IRON: return 33;
         case BLOCK_ORE_GOLD: return 32;
@@ -247,10 +249,10 @@ static float vy = 0, yaw = 0, pitch = 0;
 static bool noChao = false;
 static int sel = 0;   // espaco selecionado da barra
 static unsigned char barra[5] = { BLOCK_GRASS, BLOCK_DIRT, BLOCK_STONE, BLOCK_SAND, BLOCK_LOG };
-#define NINV 12
+#define NINV 14
 static const unsigned char INV[NINV] = { BLOCK_GRASS, BLOCK_DIRT, BLOCK_STONE, BLOCK_SAND,
     BLOCK_SANDSTONE, BLOCK_GRAVEL, BLOCK_LOG, BLOCK_LEAVES, BLOCK_SNOW_BLOCK, BLOCK_ICE,
-    BLOCK_CACTUS, BLOCK_ORE_COAL };
+    BLOCK_CACTUS, BLOCK_ORE_COAL, BLOCK_PLANKS, BLOCK_CRAFTING_TABLE };
 
 static bool colide(float x, float y, float z) {
     int x0 = (int)floorf(x - LARG), x1 = (int)floorf(x + LARG);
@@ -378,13 +380,15 @@ static void quebrarEm(const Alvo& a) {
     unsigned char id = mundo.blocos[a.x][a.z][a.y];
     if (id == BLOCK_BEDROCK) return;
     somBloco(id, 0.6f, 0.8f, CAT_BLOCOS);
+    bool colhe = colheita(id);
+    if (sobrevivencia() && dureza(id) >= 0.5f) { int fm = ferrMao(); if (fm) ferrDesgaste(ferrTipo(fm) == 3 ? 2 : 1); }
     mundo.blocos[a.x][a.z][a.y] = BLOCK_AIR;
     if (a.y + 1 < WORLD_H) {   // plantas e neve em cima caem junto
         unsigned char acima = mundo.blocos[a.x][a.z][a.y + 1];
         if (acima != BLOCK_AIR && vazio(acima)) mundo.blocos[a.x][a.z][a.y + 1] = BLOCK_AIR;
     }
     editado(a.x, a.z);
-    if (sobrevivencia()) soltar(dropDoBloco(id), 1, a.x + 0.5f, a.y + 0.3f, a.z + 0.5f, 0.8f);
+    if (sobrevivencia() && colhe) soltar(dropDoBloco(id), 1, a.x + 0.5f, a.y + 0.3f, a.z + 0.5f, 0.8f);
 }
 
 static void quebrar() {
@@ -394,8 +398,13 @@ static void quebrar() {
     quebrarEm(a);
 }
 
+static bool g_abrirCraft = false;   // pedido para abrir o inventario na aba de receitas
 static void colocar() {
     if (atacarMob()) return;
+    if (sobrevivencia()) {   // tocar na mesa de trabalho abre as receitas
+        Alvo mz = mirar();
+        if (mz.ok && mundo.blocos[mz.x][mz.z][mz.y] == BLOCK_CRAFTING_TABLE) { g_abrirCraft = true; return; }
+    }
     int id = idNaMao();
     if (id <= 0 || id >= 256) return;
     Alvo a = mirar();
@@ -422,7 +431,8 @@ static void minerar(float dt, bool ativo) {
     unsigned char id = mundo.blocos[a.x][a.z][a.y];
     if (id == BLOCK_BEDROCK) { g_mProg = 0; g_mx = -1; return; }
     if (a.x != g_mx || a.y != g_my || a.z != g_mz) { g_mx = a.x; g_my = a.y; g_mz = a.z; g_mProg = 0; g_mSom = 0; }
-    float tempo = dureza(id) * 1.5f;
+    float tempo = dureza(id) * 1.5f / velFerr(id);
+    if (!colheita(id)) tempo *= 3.3f;   // sem a ferramenta certa demora bem mais
     if (tempo < 0.15f) tempo = 0.15f;
     g_mProg += dt / tempo;
     g_mSom -= dt;
@@ -455,7 +465,7 @@ static bool salvarMundo(const char* caminho) {
     }
     if (ok) {   // inventario (sobrevivencia)
         int v[NSLOT * 2];
-        for (int k = 0; k < NSLOT; k++) { v[k * 2] = g_inv[k].id; v[k * 2 + 1] = g_inv[k].n; }
+        for (int k = 0; k < NSLOT; k++) { v[k * 2] = g_inv[k].id; v[k * 2 + 1] = g_inv[k].n | (g_inv[k].dano << 8); }
         ok = fwrite("INV1", 1, 4, f) == 4 && fwrite(v, sizeof(v), 1, f) == 1;
     }
     ok = (fclose(f) == 0) && ok;
@@ -492,8 +502,11 @@ static bool carregarMundo(const char* caminho) {
         int v[NSLOT * 2];
         if (fread(v, sizeof(v), 1, f) == 1)
             for (int k = 0; k < NSLOT; k++) {
-                int id = v[k * 2], n = v[k * 2 + 1];
-                if (id > 0 && id < ITEM_FIM && n > 0 && n <= PILHA_MAX) { g_inv[k].id = id; g_inv[k].n = n; }
+                int id = v[k * 2], n = v[k * 2 + 1] & 255, dn = (v[k * 2 + 1] >> 8) & 0xFFFFFF;
+                if (id > 0 && id < ITEM_FIM && n > 0 && n <= pilhaMax(id)) {
+                    g_inv[k].id = id; g_inv[k].n = n;
+                    g_inv[k].dano = (ehFerr(id) && dn < DURAB[ferrMat(id)]) ? dn : 0;
+                }
             }
     }
     fclose(f);
@@ -508,7 +521,7 @@ static bool carregarMundo(const char* caminho) {
 
 
 enum { P_NADA, P_CIMA, P_BAIXO, P_ESQ, P_DIR, P_PULO, P_PAUSA, P_SLOT, P_MAIS,
-       P_OLHAR, P_INV, P_FECHAR };
+       P_OLHAR, P_INV, P_FECHAR, P_ABA, P_REC, P_SUBIR, P_DESCER };
 
 struct Dedo {
     bool ativo; int papel, extra;
@@ -676,10 +689,42 @@ static Ret rFechar(const Tela* t) {
     return r;
 }
 
+// aba de receitas (so na sobrevivencia)
+static int g_aba = 0, g_scroll = 0;
+#define NVIS 5
+static Ret rAba(const Tela* t) {
+    Ret p = rPainel(t), f = rFechar(t);
+    float w = 0.27f * t->altura;
+    Ret r = { f.x - w - 5, f.y, w, f.h };
+    return r;
+}
+static Ret rReceita(const Tela* t, int i) {
+    Ret p = rPainel(t);
+    float rh = 0.125f * t->altura, sw = 0.1f * t->altura;
+    Ret r = { p.x + 4, p.y + 0.16f * t->altura + i * rh, p.w - 12 - sw, rh - 2 };
+    return r;
+}
+static Ret rRolar(const Tela* t, bool desce) {
+    Ret p = rPainel(t), a = rReceita(t, 0);
+    float sw = 0.1f * t->altura, rh = 0.125f * t->altura;
+    Ret r = { p.x + p.w - sw - 4, a.y + (desce ? 2.5f * rh : 0), sw, 2.4f * rh };
+    return r;
+}
+static bool craftAberto() { return sobrevivencia() && g_aba == 1; }
+
 static int papelPara(const Tela* t, float x, float y, int* extra) {
     *extra = 0;
     if (t->inventario) {
         if (dentro(rFechar(t), x, y)) return P_FECHAR;
+        if (sobrevivencia() && dentro(rAba(t), x, y)) return P_ABA;
+        if (craftAberto()) {
+            if (dentro(rRolar(t, false), x, y)) return P_SUBIR;
+            if (dentro(rRolar(t, true), x, y)) return P_DESCER;
+            for (int i = 0; i < NVIS; i++)
+                if (g_scroll + i < g_nRec && dentro(rReceita(t, i), x, y)) { *extra = g_scroll + i; return P_REC; }
+            if (!dentro(rPainel(t), x, y)) return P_FECHAR;
+            return P_NADA;
+        }
         for (int i = 0; i < nInvItens(); i++)
             if (dentro(rInvItem(t, i), x, y)) { *extra = i; return P_INV; }
         if (!dentro(rPainel(t), x, y)) return P_FECHAR;
@@ -770,7 +815,7 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
             g_mirX = x / t->largura * 2 - 1; g_mirY = 1 - y / t->altura * 2;
         }
         if (d.papel == P_SLOT) sel = d.extra;
-        else if (d.papel == P_MAIS) { t->inventario = true; somClique(); }
+        else if (d.papel == P_MAIS) { t->inventario = true; g_aba = 0; somClique(); }
         else if (d.papel == P_PAUSA) { somClique(); U.scr = SC_PAUSE; salvarMundo(caminhoSave); soltaDedos(t); return 1; }
         else if (d.papel == P_INV) {
             if (sobrevivencia()) {   // troca o item tocado com o da barra selecionada
@@ -779,6 +824,10 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
             } else { barra[sel] = INV[d.extra]; t->inventario = false; somClique(); }
         }
         else if (d.papel == P_FECHAR) { t->inventario = false; somClique(); }
+        else if (d.papel == P_ABA) { g_aba ^= 1; g_scroll = 0; somClique(); }
+        else if (d.papel == P_REC) { fabricar(d.extra); }
+        else if (d.papel == P_SUBIR) { if (g_scroll > 0) g_scroll--; somClique(); }
+        else if (d.papel == P_DESCER) { if (g_scroll < g_nRec - NVIS) g_scroll++; somClique(); }
     } else if (acao == AMOTION_EVENT_ACTION_MOVE) {
         int n = AMotionEvent_getPointerCount(ev);
         for (int i = 0; i < n; i++) {
@@ -807,7 +856,10 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
             Dedo& d = t->dedos[id];
             // toque rapido sem arrastar = colocar bloco
             if (d.papel == P_OLHAR && !d.quebrou && d.mov < 12 && agora() - d.t0 < 0.3 &&
-                !t->inventario && !t->pausado) colocar();
+                !t->inventario && !t->pausado) {
+                colocar();
+                if (g_abrirCraft) { g_abrirCraft = false; t->inventario = true; g_aba = 1; g_scroll = 0; somClique(); }
+            }
             if (d.papel == P_OLHAR) { g_mirAtivo = false; g_mirX = g_mirY = 0; }
             d.ativo = false;
         }
@@ -880,6 +932,7 @@ static int idxIcone(unsigned char id) {
         case BLOCK_ORE_COAL: return 37;
         case BLOCK_COBBLESTONE: return 0;
         case BLOCK_PLANKS: return 5;
+        case BLOCK_CRAFTING_TABLE: return 72;
         case BLOCK_WOOL: return 52;
         case BLOCK_ORE_IRON: return 38;
         case BLOCK_ORE_GOLD: return 39;
@@ -909,7 +962,7 @@ static void iconeBloco(const Tela* t, unsigned char id, const Ret& r, float marg
 }
 
 // desenha o icone de um bloco ou item (id >= 256) e, se houver, o numero de unidades
-static void iconeItem(const Tela* t, int id, int n, const Ret& r, float margem) {
+static void iconeItem(const Tela* t, int id, int n, const Ret& r, float margem, int dano = 0) {
     if (id <= 0) return;
     if (id < 256) iconeBloco(t, (unsigned char)id, r, margem);
     else {
@@ -918,6 +971,15 @@ static void iconeItem(const Tela* t, int id, int n, const Ret& r, float margem) 
             float s = r.w - 2 * margem;
             sprite(g_blk, r.x + margem, r.y + margem, s, s, sx, sy, 16, 16);
         }
+    }
+    if (dano > 0 && ehFerr(id)) {   // barra de durabilidade
+        float fr = 1.0f - (float)dano / DURAB[ferrMat(id)];
+        if (fr < 0) fr = 0;
+        float bw = r.w - 2 * margem, bh = r.h * 0.06f + 1, bx = r.x + margem, by = r.y + r.h - margem - bh;
+        float ga = g_alfa; g_alfa = 1.0f;
+        quad(bx, by, bw, bh, 0, 0, 0, 1);
+        quad(bx, by, bw * fr, bh, 1 - fr, fr, 0.1f, 1);
+        g_alfa = ga;
     }
     if (n > 1) {
         char b[8]; snprintf(b, sizeof(b), "%d", n);
@@ -1075,7 +1137,7 @@ static void desenharHud(Tela* t) {
             for (int i = 0; i < 6; i++) {
                 Ret r = rSlot(t, i);
                 if (i < 5) {
-                    if (sobrevivencia()) iconeItem(t, g_inv[i].n > 0 ? g_inv[i].id : 0, g_inv[i].n, r, r.w * 0.14f);
+                    if (sobrevivencia()) iconeItem(t, g_inv[i].n > 0 ? g_inv[i].id : 0, g_inv[i].n, r, r.w * 0.14f, g_inv[i].dano);
                     else iconeBloco(t, barra[i], r, r.w * 0.14f);
                 }
                 else {
@@ -1094,13 +1156,13 @@ static void desenharHud(Tela* t) {
         Ret p = rPainel(t);
         quad(p.x, p.y, p.w, p.h, 0.2f, 0.2f, 0.2f, 0.96f);
         moldura(p, 2, 0.6f, 0.6f, 0.6f, 1);
-        for (int i = 0; i < nInvItens(); i++) {
+        for (int i = 0; i < nInvItens() && !craftAberto(); i++) {
             Ret r = rInvItem(t, i);
             if (g_gui2.id) sprite(g_gui2, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0, 0, 22, 22);
             else quad(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0.1f, 0.1f, 0.1f, 0.8f);
             bool escolhido;
             if (sobrevivencia()) {
-                iconeItem(t, g_inv[i].n > 0 ? g_inv[i].id : 0, g_inv[i].n, r, r.w * 0.14f);
+                iconeItem(t, g_inv[i].n > 0 ? g_inv[i].id : 0, g_inv[i].n, r, r.w * 0.14f, g_inv[i].dano);
                 escolhido = (i == sel);
             } else {
                 iconeBloco(t, INV[i], r, r.w * 0.16f);
@@ -1111,11 +1173,59 @@ static void desenharHud(Tela* t) {
                 else moldura(r, 2, 1, 1, 1, 1);
             } else if (sobrevivencia() && i < 5) moldura(r, 1, 0.9f, 0.8f, 0.3f, 0.8f);   // espacos da barra de blocos
         }
-        if (sobrevivencia()) {
+        if (sobrevivencia() && !craftAberto()) {
             float ga = g_alfa; g_alfa = 1.0f;
             float es = H / 150.0f; Ret p2 = rPainel(t);
             txtRawSombra(p2.x + 8, p2.y + 8, "Inventory", 0xFFFFFFFFu, es);
             txtRawSombra(p2.x + 8, p2.y + 8 + 10 * es, "Tap an item to swap with the selected slot", 0xFFBBBBBBu, es * 0.7f);
+            g_alfa = ga;
+        }
+        if (sobrevivencia()) {
+            float ga = g_alfa; g_alfa = 1.0f;
+            Ret ab = rAba(t);
+            quad(ab.x, ab.y, ab.w, ab.h, 0.3f, 0.35f, 0.6f, 1);
+            moldura(ab, 1, 0.8f, 0.8f, 0.9f, 1);
+            float es = H / 170.0f; const char* tx = craftAberto() ? "Items" : "Craft";
+            txtRawSombra(ab.x + (ab.w - txtLarg(tx) * es) / 2, ab.y + (ab.h - 8 * es) / 2, tx, 0xFFFFFFFFu, es);
+            if (craftAberto()) {
+                bool mp = mesaPerto();
+                Ret p2 = rPainel(t);
+                float es2 = H / 150.0f;
+                txtRawSombra(p2.x + 8, p2.y + 8, mp ? "Crafting Table" : "Crafting", 0xFFFFFFFFu, es2);
+                txtRawSombra(p2.x + 8, p2.y + 8 + 10 * es2, mp ? "Tap a recipe to craft" : "Stand near a Crafting Table for tools", 0xFFBBBBBBu, es2 * 0.7f);
+                float et = H / 190.0f;
+                for (int i = 0; i < NVIS && g_scroll + i < g_nRec; i++) {
+                    const Receita& rc = REC[g_scroll + i];
+                    Ret r = rReceita(t, i);
+                    bool ok = podeFabricar(rc, mp);
+                    if (ok) quad(r.x, r.y, r.w, r.h, 0.18f, 0.38f, 0.18f, 1);
+                    else quad(r.x, r.y, r.w, r.h, 0.12f, 0.12f, 0.12f, 1);
+                    moldura(r, 1, ok ? 0.5f : 0.3f, ok ? 0.8f : 0.3f, ok ? 0.5f : 0.3f, 1);
+                    Ret ic = { r.x + 2, r.y + 1, r.h - 2, r.h - 2 };
+                    iconeItem(t, rc.res, rc.n, ic, ic.w * 0.1f);
+                    float tx0 = ic.x + ic.w + 5;
+                    txtRawSombra(tx0, r.y + r.h * 0.18f, nomeItem(rc.res), ok ? 0xFFFFFFFFu : 0xFF909090u, et);
+                    if (rc.mesa && !mp) txtRawSombra(tx0, r.y + r.h * 0.58f, "Needs Crafting Table", 0xFF6060FFu, et * 0.7f);
+                    int ni = 0; for (int k = 0; k < 3; k++) if (rc.ing[k][0]) ni++;
+                    int q = 0;
+                    for (int k = 0; k < 3; k++) {
+                        if (!rc.ing[k][0]) continue;
+                        float s = r.h - 4;
+                        Ret ir = { r.x + r.w - (ni - q) * s - 2, r.y + 2, s, s };
+                        iconeItem(t, rc.ing[k][0], rc.ing[k][1], ir, s * 0.08f);
+                        q++;
+                    }
+                }
+                for (int b = 0; b < 2; b++) {   // setas de rolar a lista
+                    Ret r = rRolar(t, b == 1);
+                    bool pode = b == 0 ? g_scroll > 0 : g_scroll < g_nRec - NVIS;
+                    quad(r.x, r.y, r.w, r.h, 0.25f, 0.25f, 0.3f, pode ? 1.0f : 0.4f);
+                    moldura(r, 1, 0.7f, 0.7f, 0.8f, pode ? 1.0f : 0.4f);
+                    float cx = r.x + r.w / 2, cy = r.y + r.h / 2, q2 = r.w * 0.28f;
+                    if (b == 0) triangulo(cx - q2, cy + q2, cx + q2, cy + q2, cx, cy - q2, 1, 1, 1, pode ? 1.0f : 0.4f);
+                    else triangulo(cx - q2, cy - q2, cx + q2, cy - q2, cx, cy + q2, 1, 1, 1, pode ? 1.0f : 0.4f);
+                }
+            }
             g_alfa = ga;
         }
         Ret f = rFechar(t);
@@ -1341,6 +1451,7 @@ static void abrirMundo(Tela* t) {
     construirTudo();
     vidaJog = 20.0f; yTopoQueda = pos[1];
     telaCarga(0.99f);
+    receitasIniciar();
     mobsIniciar();
     g_progresso = 0; g_telaCarga = 0;
     pronto = true;
