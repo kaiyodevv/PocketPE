@@ -30,7 +30,7 @@ jobs:
           cp $D/skins/char.png out/assets/skins/
           cp $D/environment/clouds.png out/assets/environment/
           cp assets/gui.png assets/gui2.png assets/gui_blocks.png out/assets/hud/
-          cp $D/mob/pig.png $D/mob/cow.png $D/mob/sheep.png $D/mob/sheep_fur.png $D/mob/chicken.png $D/mob/zombie.png $D/mob/creeper.png $D/mob/skeleton.png out/assets/mob/
+          cp $D/mob/pig.png $D/mob/cow.png $D/mob/sheep.png $D/mob/sheep_fur.png $D/mob/chicken.png $D/mob/zombie.png $D/mob/creeper.png $D/mob/skeleton.png $D/mob/spider.png out/assets/mob/
           cp psp/data/splashes.txt psp/data/images/terrain.png psp/data/sound/sounds.bin out/assets/
       - name: Compilar e assinar
         run: |
