@@ -743,17 +743,14 @@ static void mobsModelos() {
     parte(*M, R_BRACOJ_B, 5, 2, 0, -1, -2, -2, 3, 10, 2, 40, 16, 4, 12, 4, true);
     parte(*M, R_PERNA_A, -2, 12, 0, -2, 0, -2, 2, 12, 2, 0, 16, 4, 12, 4);
     parte(*M, R_PERNA_B, 2, 12, 0, -2, 0, -2, 2, 12, 2, 0, 16, 4, 12, 4, true);
-    // arqueiro de ossos (desenho proprio: cranio largo, costelas finas, aljava nas costas)
+    // esqueleto (modelo e textura do arquivo skeleton.png do projeto: bracos e pernas finos)
     M = &g_modelo[M_ARQUEIRO]; M->tex = 7;
-    parte(*M, R_CABECA, 0, 0, 0, -5, -8, -4, 5, 0, 4, 0, 0, 10, 8, 8);
-    parte(*M, R_CORPO, 0, 0, 0, -4, 1, -1.5f, 4, 8, 1.5f, 36, 0, 8, 7, 3);
-    parte(*M, R_CORPO, 0, 0, 0, -1, 8, -1, 1, 10, 1, 0, 16, 2, 2, 2);
-    parte(*M, R_CORPO, 0, 0, 0, -3, 10, -1.5f, 3, 13, 1.5f, 8, 16, 6, 3, 3);
-    parte(*M, R_CORPO, 0, 0, 0, -1.5f, 0, 1.5f, 1.5f, 8, 3.5f, 42, 16, 3, 8, 2);
-    parte(*M, R_BRACO_A, -6, 2, 0, -1, -1, -1, 1, 12, 1, 26, 16, 2, 13, 2);
-    parte(*M, R_BRACO_B, 6, 2, 0, -1, -1, -1, 1, 12, 1, 26, 16, 2, 13, 2, true);
-    parte(*M, R_PERNA_A, -2, 13, 0, -1, 0, -1, 1, 11, 1, 34, 16, 2, 11, 2);
-    parte(*M, R_PERNA_B, 2, 13, 0, -1, 0, -1, 1, 11, 1, 34, 16, 2, 11, 2, true);
+    parte(*M, R_CABECA, 0, 0, 0, -4, -8, -4, 4, 0, 4, 0, 0, 8, 8, 8);
+    parte(*M, R_CORPO, 0, 0, 0, -4, 0, -2, 4, 12, 2, 16, 16, 8, 12, 4);
+    parte(*M, R_BRACO_A, -5, 2, 0, -1, -2, -1, 1, 10, 1, 40, 16, 2, 12, 2);
+    parte(*M, R_BRACO_B, 5, 2, 0, -1, -2, -1, 1, 10, 1, 40, 16, 2, 12, 2, true);
+    parte(*M, R_PERNA_A, -2, 12, 0, -1, 0, -1, 1, 12, 1, 0, 16, 2, 12, 2);
+    parte(*M, R_PERNA_B, 2, 12, 0, -1, 0, -1, 1, 12, 1, 0, 16, 2, 12, 2, true);
     // rastejador (desenho proprio: 6 patas dobradas, abdomen listrado, 4 olhos)
     M = &g_modelo[M_RASTEJADOR]; M->tex = 8;
     parte(*M, R_CABECA, 0, 18, -6.5f, -3, -2.5f, -3, 3, 2.5f, 3, 0, 0, 6, 5, 6);
@@ -790,7 +787,7 @@ static void mobsModelos() {
 // ---------------------------------------------------------------- desenho
 static Tx g_mtx[9];   // 0 porco, 1 vaca, 2 ovelha, 3 la, 4 galinha, 5 zumbi, 6 creeper, 7 arqueiro, 8 rastejador
 
-// texturas das duas criaturas novas, pintadas pelo proprio codigo (64x32)
+// textura do rastejador, pintada pelo proprio codigo (64x32)
 static void pxSet(unsigned char* b, int x, int y, int r, int g, int bl) {
     if (x < 0 || y < 0 || x >= 64 || y >= 32) return;
     unsigned char* p = b + (y * 64 + x) * 4;
@@ -812,26 +809,8 @@ static void pintaCaixa(unsigned char* b, int tx, int ty, int w, int h, int d, in
                 pxSet(b, x, y, r * sh / 100 + n, g * sh / 100 + n, bl * sh / 100 + n);
             }
 }
-static void pintaCriaturas(unsigned char* sk, unsigned char* sp) {
-    memset(sk, 0, 64 * 32 * 4); memset(sp, 0, 64 * 32 * 4);
-    // arqueiro: osso marfim
-    pintaCaixa(sk, 0, 0, 10, 8, 8, 214, 206, 178, 11);     // cranio
-    pintaCaixa(sk, 36, 0, 8, 7, 3, 200, 192, 166, 12);     // costelas
-    pintaCaixa(sk, 0, 16, 2, 2, 2, 190, 182, 156, 13);     // coluna
-    pintaCaixa(sk, 8, 16, 6, 3, 3, 196, 188, 162, 14);     // bacia
-    pintaCaixa(sk, 26, 16, 2, 13, 2, 206, 198, 170, 15);   // braco
-    pintaCaixa(sk, 34, 16, 2, 11, 2, 206, 198, 170, 16);   // perna
-    pintaCaixa(sk, 42, 16, 3, 8, 2, 112, 72, 42, 17);      // aljava
-    // rosto (frente do cranio: x 8..18, y 8..16)
-    pxRet(sk, 9, 10, 3, 2, 22, 22, 34); pxRet(sk, 15, 10, 3, 2, 22, 22, 34);
-    pxSet(sk, 10, 11, 90, 255, 230); pxSet(sk, 16, 11, 90, 255, 230);
-    pxRet(sk, 12, 12, 2, 2, 40, 36, 44);
-    for (int x = 9; x < 17; x++) pxSet(sk, x, 15, (x & 1) ? 230 : 70, (x & 1) ? 224 : 64, (x & 1) ? 200 : 60);
-    // costelas: frestas escuras (frente x 39..47, y 3..10)
-    for (int y = 4; y < 10; y += 2) pxRet(sk, 39, y, 8, 1, 60, 54, 48);
-    for (int y = 4; y < 10; y += 2) pxRet(sk, 39 + 3 + 8, y, 8, 1, 60, 54, 48);   // costas
-    // juntas dos bracos/pernas
-    for (int x = 0; x < 8; x++) { pxSet(sk, 26 + x, 25, 120, 112, 96); pxSet(sk, 34 + x, 24, 120, 112, 96); }
+static void pintaCriaturas(unsigned char* sp) {
+    memset(sp, 0, 64 * 32 * 4);
     // rastejador: casca escura azul-esverdeada com listras laranja
     pintaCaixa(sp, 0, 0, 6, 5, 6, 40, 58, 66, 21);         // cabeca
     pintaCaixa(sp, 24, 0, 6, 5, 5, 46, 66, 74, 22);        // torax
@@ -854,18 +833,22 @@ static void mobsRecursos() {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         }
     }
-    {   // texturas proprias do arqueiro e do rastejador
-        static unsigned char sk[64 * 32 * 4], sp[64 * 32 * 4];
-        pintaCriaturas(sk, sp);
-        for (int i = 0; i < 2; i++) {
-            unsigned id = 0;
-            glGenTextures(1, &id);
-            glBindTexture(GL_TEXTURE_2D, id);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 32, 0, GL_RGBA, GL_UNSIGNED_BYTE, i == 0 ? sk : sp);
-            g_mtx[7 + i].id = id; g_mtx[7 + i].w = 64; g_mtx[7 + i].h = 32;
-        }
+    txLoad(g_mtx[7], "mob/skeleton.png");   // esqueleto
+    if (g_mtx[7].id) {
+        glBindTexture(GL_TEXTURE_2D, g_mtx[7].id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
+    {   // textura propria do rastejador, pintada pelo codigo
+        static unsigned char sp[64 * 32 * 4];
+        pintaCriaturas(sp);
+        unsigned id = 0;
+        glGenTextures(1, &id);
+        glBindTexture(GL_TEXTURE_2D, id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 32, 0, GL_RGBA, GL_UNSIGNED_BYTE, sp);
+        g_mtx[8].id = id; g_mtx[8].w = 64; g_mtx[8].h = 32;
     }
     mobsModelos();
 }
