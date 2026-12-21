@@ -32,6 +32,7 @@ static World mundo;
 static bool pronto = false;
 static std::vector<Vertice> malha[CHUNKS][CHUNKS];
 static std::vector<Vertice> malhaAgua[CHUNKS][CHUNKS];
+static std::vector<Vertice> malhaLuz[CHUNKS][CHUNKS];   // faces iluminadas por tochas (desenhadas somando luz)
 
 //=== LOGICA (sem OpenGL)
 static void (*g_progresso)(float) = 0;   // chamado durante a geracao para atualizar a barra de loading
@@ -54,9 +55,12 @@ static void gerarMundo(long semente) {
 }
 
 
+// tocha: 50 = no chao; 201..204 = na parede (apoio em +x, -x, +z, -z)
+static bool ehTocha(unsigned char id) { return id == BLOCK_TORCH || (id >= 201 && id <= 204); }
+
 // Blocos que nao sao cubos: nao desenha, nao colide, nao da para mirar
 static bool vazio(unsigned char id) {
-    return id == BLOCK_AIR || id == BLOCK_FLOWER || id == BLOCK_ROSE || id == BLOCK_TALLGRASS ||
+    return ehTocha(id) || id == BLOCK_AIR || id == BLOCK_FLOWER || id == BLOCK_ROSE || id == BLOCK_TALLGRASS ||
            id == BLOCK_MUSHROOM_BROWN || id == BLOCK_MUSHROOM_RED || id == BLOCK_REEDS ||
            id == BLOCK_TOPSNOW;
 }
@@ -70,6 +74,97 @@ static bool solido(int x, int y, int z) {
     if (y >= WORLD_H) return false;
     unsigned char id = mundo.blocos[x][z][y];
     return !vazio(id) && !isLiquidId(id);
+}
+
+
+// ---- luz das tochas (espalha ate 14 blocos, paredes bloqueiam). Guardada por pedaco, so onde existe luz.
+static unsigned char* g_luzC[CHUNKS][CHUNKS];
+struct TochaP { unsigned char x, z, y; };
+static std::vector<TochaP> g_tochas;
+static std::vector<int> g_fila;
+static int luzAt(int x, int y, int z) {
+    if (!dentroXZ(x, z) || y < 0 || y >= WORLD_H) return 0;
+    const unsigned char* c = g_luzC[x >> 4][z >> 4];
+    return c ? c[((x & 15) * 16 + (z & 15)) * WORLD_H + y] : 0;
+}
+static void luzSet(int x, int y, int z, int v) {
+    if (!dentroXZ(x, z) || y < 0 || y >= WORLD_H) return;
+    unsigned char*& c = g_luzC[x >> 4][z >> 4];
+    if (!c) { if (v <= 0) return; c = (unsigned char*)calloc(16 * 16 * WORLD_H, 1); if (!c) return; }
+    c[((x & 15) * 16 + (z & 15)) * WORLD_H + y] = (unsigned char)v;
+}
+static void luzLiberar() {
+    for (int a = 0; a < CHUNKS; a++) for (int b = 0; b < CHUNKS; b++) if (g_luzC[a][b]) { free(g_luzC[a][b]); g_luzC[a][b] = 0; }
+    g_tochas.clear();
+}
+static void luzEspalhar() {   // propaga a partir das celulas da fila
+    static const int D[6][3] = { {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1} };
+    size_t h = 0;
+    while (h < g_fila.size()) {
+        int p = g_fila[h++];
+        int x = p & 255, z = (p >> 8) & 255, y = (p >> 16) & 255;
+        int l = luzAt(x, y, z);
+        if (l <= 1) continue;
+        for (int d = 0; d < 6; d++) {
+            int nx = x + D[d][0], ny = y + D[d][1], nz = z + D[d][2];
+            if (!dentroXZ(nx, nz) || ny < 0 || ny >= WORLD_H) continue;
+            unsigned char nb = mundo.blocos[nx][nz][ny];
+            if (!vazio(nb) && !isLiquidId(nb)) continue;   // bloco solido nao deixa a luz passar
+            if (luzAt(nx, ny, nz) >= l - 1) continue;
+            luzSet(nx, ny, nz, l - 1);
+            g_fila.push_back(nx | (nz << 8) | (ny << 16));
+        }
+    }
+    g_fila.clear();
+}
+static void luzSemente(int x, int y, int z) { luzSet(x, y, z, 14); g_fila.push_back(x | (z << 8) | (y << 16)); }
+// refaz a luz num cubo de 14 blocos ao redor de (x,y,z): limpa, e espalha de novo a partir das tochas dentro dele e da borda
+static void luzRegiao(int x, int y, int z) {
+    const int R = 14;
+    g_fila.clear();
+    for (int xx = x - R - 1; xx <= x + R + 1; xx++)
+        for (int zz = z - R - 1; zz <= z + R + 1; zz++) {
+            if (!dentroXZ(xx, zz)) continue;
+            for (int yy = y - R - 1; yy <= y + R + 1; yy++) {
+                if (yy < 0 || yy >= WORLD_H) continue;
+                bool dentro = abs(xx - x) <= R && abs(zz - z) <= R && abs(yy - y) <= R;
+                if (dentro) luzSet(xx, yy, zz, 0);
+                else if (luzAt(xx, yy, zz) > 1) g_fila.push_back(xx | (zz << 8) | (yy << 16));
+            }
+        }
+    for (size_t i = 0; i < g_tochas.size(); i++) {
+        const TochaP& t = g_tochas[i];
+        if (abs(t.x - x) <= R && abs(t.z - z) <= R && abs(t.y - y) <= R) luzSemente(t.x, t.y, t.z);
+    }
+    luzEspalhar();
+}
+static void luzTudo() {   // depois de carregar um mundo: acha todas as tochas e espalha a luz
+    luzLiberar();
+    for (int x = 0; x < WORLD_W; x++)
+        for (int z = 0; z < WORLD_D; z++) {
+            const unsigned char* col = mundo.blocos[x][z];
+            for (int y = 0; y < WORLD_H; y++) {
+                unsigned char id = col[y];
+                if (id == BLOCK_TORCH || (id >= 201 && id <= 204)) {
+                    TochaP t = { (unsigned char)x, (unsigned char)z, (unsigned char)y };
+                    g_tochas.push_back(t); luzSemente(x, y, z);
+                }
+            }
+        }
+    luzEspalhar();
+}
+static bool g_luzSujo = false;   // uma tocha foi posta ou tirada: a luz precisa ser refeita
+static void tochaMais(int x, int y, int z) { g_luzSujo = true; TochaP t = { (unsigned char)x, (unsigned char)z, (unsigned char)y }; g_tochas.push_back(t); }
+static void tochaMenos(int x, int y, int z) {
+    g_luzSujo = true;
+    for (size_t i = 0; i < g_tochas.size(); i++) if (g_tochas[i].x == x && g_tochas[i].z == z && g_tochas[i].y == y) { g_tochas.erase(g_tochas.begin() + i); return; }
+}
+static bool tochaPerto(int x, int y, int z) {   // ha alguma tocha a ate 14 blocos?
+    for (size_t i = 0; i < g_tochas.size(); i++) {
+        const TochaP& t = g_tochas[i];
+        if (abs(t.x - x) <= 14 && abs(t.z - z) <= 14 && abs(t.y - y) <= 14) return true;
+    }
+    return false;
 }
 
 // folhas: 0/1 = opacas (rapido), 2 = com buracos (bonito)
@@ -141,6 +236,7 @@ static const signed char AOT[6][4][9] = {
 {{0,-1,0,-1,0,0,0,0,-1},{0,-1,0,1,0,0,0,0,-1},{0,-1,0,-1,0,0,0,0,1},{0,-1,0,1,0,0,0,0,1}}};
 static int g_aoPct[4] = {100,100,100,100};
 static int g_aoOn = 0;
+static int g_luzOn = 0, g_luzV[4] = {0,0,0,0};   // luz de tocha por canto (0..255) para a malha de luz
 __attribute__((noinline)) static int aoSolido(int x, int y, int z) {
     if (x < 0 || z < 0 || y < 0 || x >= WORLD_W || z >= WORLD_D || y >= WORLD_H) return 0;
     unsigned char id = mundo.blocos[x][z][y];
@@ -156,6 +252,22 @@ __attribute__((noinline)) static void aoCalcular(int x, int y, int z, int f) {
         int n = (s1 && s2) ? 3 : (s1 + s2 + cr);
         g_aoPct[k] = 100 - n * 17;
     }
+}
+
+__attribute__((noinline)) static bool luzFace(int x, int y, int z, int f) {   // luz de tocha nos 4 cantos da face
+    bool any = false;
+    for (int k = 0; k < 4; k++) {
+        const signed char* t = AOT[f][k];
+        int bx = x + t[0], by = y + t[1], bz = z + t[2];
+        int c[4][3] = { { bx, by, bz }, { bx + t[3], by + t[4], bz + t[5] }, { bx + t[6], by + t[7], bz + t[8] },
+                        { bx + t[3] + t[6], by + t[4] + t[7], bz + t[5] + t[8] } };
+        int soma = 0, n = 0;
+        for (int i = 0; i < 4; i++) if (!aoSolido(c[i][0], c[i][1], c[i][2])) { soma += luzAt(c[i][0], c[i][1], c[i][2]); n++; }
+        int v = n ? soma * 255 / (14 * n) : 0;
+        g_luzV[k] = v;
+        if (v > 0) any = true;
+    }
+    return any;
 }
 
 __attribute__((noinline)) static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float y, float z, unsigned tinta = 0xFFFFFFFFu) {
@@ -178,6 +290,12 @@ __attribute__((noinline)) static void addFace(std::vector<Vertice>& m, int face,
         p.z = z + c[face][k][2];
         p.u = (col + 0.01f + uv[k][0] * 0.98f) / TILES;
         p.v = (lin + 0.01f + uv[k][1] * 0.98f) / TILES;
+        if (g_luzOn) {   // so luz quente da tocha
+            int b = g_luzV[k] * luz[face] / 255;
+            p.cor[0] = (unsigned char)b; p.cor[1] = (unsigned char)(b * 190 / 255); p.cor[2] = (unsigned char)(b * 110 / 255); p.cor[3] = 255;
+            m.push_back(p);
+            continue;
+        }
         int fa = g_aoOn ? g_aoPct[k] : 100;
         p.cor[0] = (unsigned char)(luz[face] * fa / 100 * (tinta & 255) / 255);
         p.cor[1] = (unsigned char)(luz[face] * fa / 100 * ((tinta >> 8) & 255) / 255);
@@ -187,8 +305,11 @@ __attribute__((noinline)) static void addFace(std::vector<Vertice>& m, int face,
     }
 }
 
+// deslocamento da cruz (tocha na parede fica encostada)
+static float g_cOffX = 0, g_cOffY = 0, g_cOffZ = 0;
 // duas telas em X (cada uma visivel dos dois lados)
 __attribute__((noinline)) static void addCruz(std::vector<Vertice>& m, int tile, float x, float y, float z, unsigned tinta) {
+    x += g_cOffX; y += g_cOffY; z += g_cOffZ;
     static const float q[2][4][2] = { { {0,0}, {1,1}, {0,0}, {1,1} }, { {1,0}, {0,1}, {1,0}, {0,1} } };
     static const int ordem[2][6] = { { 0, 1, 2, 2, 1, 3 }, { 1, 0, 3, 3, 0, 2 } };
     float col = (float)(tile & 15), lin = (float)(tile >> 4);
@@ -215,8 +336,11 @@ __attribute__((noinline)) static void construirChunk(int cx, int cz) {
     static const int dz[6] = { 1, 0, -1, 0, 0, 0 };
     std::vector<Vertice>& m = malha[cx][cz];
     std::vector<Vertice>& ma = malhaAgua[cx][cz];
-    m.clear(); ma.clear();
+    std::vector<Vertice>& ml = malhaLuz[cx][cz];
+    m.clear(); ma.clear(); ml.clear();
     bool suave = optSuave();
+    bool temLuz = false;
+    for (int a = cx - 1; a <= cx + 1; a++) for (int b = cz - 1; b <= cz + 1; b++) if (a >= 0 && b >= 0 && a < CHUNKS && b < CHUNKS && g_luzC[a][b]) temLuz = true;
     for (int lx = 0; lx < 16; lx++) {
         if (cx == 0 && cz == 0) diagMarca(300 + lx);
         for (int lz = 0; lz < 16; lz++) {
@@ -226,6 +350,18 @@ __attribute__((noinline)) static void construirChunk(int cx, int cz) {
             for (int y = 0; y <= topo; y++) {
                 unsigned char id = mundo.blocos[x][z][y];
                 if (vazio(id)) {
+                    if (ehTocha(id)) {
+                        g_cOffX = g_cOffY = g_cOffZ = 0;
+                        if (id != BLOCK_TORCH) {   // na parede: encosta no bloco de apoio, um pouco acima
+                            g_cOffY = 0.12f;
+                            if (id == 201) g_cOffX = 0.36f; else if (id == 202) g_cOffX = -0.36f;
+                            else if (id == 203) g_cOffZ = 0.36f; else g_cOffZ = -0.36f;
+                        }
+                        addCruz(m, 80, (float)x, (float)y, (float)z, 0xFFFFFFFFu);
+                        addCruz(ml, 80, (float)x, (float)y, (float)z, 0xFFFFFFFFu);
+                        g_cOffX = g_cOffY = g_cOffZ = 0;
+                        continue;
+                    }
                     unsigned pc; int pt = planta(id, &pc);
                     if (pt >= 0) addCruz(m, pt, (float)x, (float)y, (float)z, pc);
                     continue;
@@ -245,6 +381,7 @@ __attribute__((noinline)) static void construirChunk(int cx, int cz) {
                     unsigned cor; int tl = textura(id, f, nevado, &cor);
                     g_aoOn = 0;
                     if (suave && !liq) { aoCalcular(x, y, z, f); g_aoOn = 1; }
+                    if (temLuz && !liq && luzFace(x, y, z, f)) { g_luzOn = 1; addFace(ml, f, tl, (float)x, (float)y, (float)z, 0xFFFFFFFFu); g_luzOn = 0; }
                     if (liq && (id == BLOCK_WATER || id == BLOCK_CALM_WATER))
                         addFace(ma, f, tl, (float)x, (float)y, (float)z, 0xB4FFFFFFu);
                     else {
@@ -267,7 +404,7 @@ static void construirTudo() {
         for (int cz = 0; cz < CHUNKS; cz++) {
             diagMarca(100 + cx * CHUNKS + cz);
             construirChunk(cx, cz);
-            malha[cx][cz].shrink_to_fit(); malhaAgua[cx][cz].shrink_to_fit();   // devolve memoria que sobra
+            malha[cx][cz].shrink_to_fit(); malhaAgua[cx][cz].shrink_to_fit(); malhaLuz[cx][cz].shrink_to_fit();   // devolve memoria que sobra
             diagMarca(200 + cx * CHUNKS + cz);
             if (g_progresso) g_progresso(0.80f + 0.18f * (++feito) / (float)(CHUNKS * CHUNKS));
         }
@@ -276,9 +413,17 @@ static void construirTudo() {
 // Depois de mudar um bloco, refaz o pedaco dele (e o vizinho, se estiver na borda)
 static bool sujo = false;   // ha alteracoes ainda nao salvas
 
-static void editado(int x, int z) {
+static void editado(int x, int z, int y = -1) {
     sujo = true;
     int cx = x >> 4, cz = z >> 4;
+    if (y >= 0 && (g_luzSujo || tochaPerto(x, y, z))) {
+        g_luzSujo = false;   // a luz mudou: refaz e reconstroi os pedacos que ela alcanca
+        luzRegiao(x, y, z);
+        for (int a = (x - 15) >> 4; a <= (x + 15) >> 4; a++)
+            for (int b = (z - 15) >> 4; b <= (z + 15) >> 4; b++)
+                if (a >= 0 && b >= 0 && a < CHUNKS && b < CHUNKS) construirChunk(a, b);
+        return;
+    }
     construirChunk(cx, cz);
     if ((x & 15) == 0 && cx > 0) construirChunk(cx - 1, cz);
     if ((x & 15) == 15 && cx < CHUNKS - 1) construirChunk(cx + 1, cz);
@@ -293,10 +438,10 @@ static float vy = 0, yaw = 0, pitch = 0;
 static bool noChao = false;
 static int sel = 0;   // espaco selecionado da barra
 static unsigned char barra[5] = { BLOCK_GRASS, BLOCK_DIRT, BLOCK_STONE, BLOCK_SAND, BLOCK_LOG };
-#define NINV 14
+#define NINV 15
 static const unsigned char INV[NINV] = { BLOCK_GRASS, BLOCK_DIRT, BLOCK_STONE, BLOCK_SAND,
     BLOCK_SANDSTONE, BLOCK_GRAVEL, BLOCK_LOG, BLOCK_LEAVES, BLOCK_SNOW_BLOCK, BLOCK_ICE,
-    BLOCK_CACTUS, BLOCK_ORE_COAL, BLOCK_PLANKS, BLOCK_CRAFTING_TABLE };
+    BLOCK_CACTUS, BLOCK_ORE_COAL, BLOCK_PLANKS, BLOCK_CRAFTING_TABLE, BLOCK_TORCH };
 
 static bool colide(float x, float y, float z) {
     int x0 = (int)floorf(x - LARG), x1 = (int)floorf(x + LARG);
@@ -445,7 +590,7 @@ static Alvo mirar() {
         if (x == px && y == pyi && z == pz) continue;
         if (!dentroXZ(x, z) || y < 0 || y >= WORLD_H) break;
         unsigned char id = mundo.blocos[x][z][y];
-        if (!vazio(id) && !isLiquidId(id)) {
+        if ((!vazio(id) && !isLiquidId(id)) || ehTocha(id)) {
             r.ok = true; r.x = x; r.y = y; r.z = z; r.ax = px; r.ay = pyi; r.az = pz;
             return r;
         }
@@ -455,6 +600,19 @@ static Alvo mirar() {
 }
 
 static void particulasQuebra(unsigned char id, int bx, int by, int bz);
+static void soltar(int item, int n, float x, float y, float z, float vel);
+// depois de tirar o bloco (x,y,z): tochas que se apoiavam nele caem (e soltam a tocha)
+static void tochasSemApoio(int x, int y, int z) {
+    static const int V[5][4] = { { 0, 1, 0, BLOCK_TORCH }, { -1, 0, 0, 201 }, { 1, 0, 0, 202 }, { 0, 0, -1, 203 }, { 0, 0, 1, 204 } };
+    for (int i = 0; i < 5; i++) {
+        int tx = x + V[i][0], ty = y + V[i][1], tz = z + V[i][2];
+        if (!dentroXZ(tx, tz) || ty < 0 || ty >= WORLD_H) continue;
+        if (mundo.blocos[tx][tz][ty] != V[i][3]) continue;
+        mundo.blocos[tx][tz][ty] = BLOCK_AIR;
+        tochaMenos(tx, ty, tz);
+        if (sobrevivencia()) soltar(BLOCK_TORCH, 1, tx + 0.5f, ty + 0.3f, tz + 0.5f, 0.8f);
+    }
+}
 static void nuvensCarregar();
 // quebra o bloco apontado (criativo: some na hora; sobrevivencia: solta o item)
 static void quebrarEm(const Alvo& a) {
@@ -464,12 +622,14 @@ static void quebrarEm(const Alvo& a) {
     bool colhe = colheita(id);
     particulasQuebra(id, a.x, a.y, a.z);
     if (sobrevivencia() && dureza(id) >= 0.5f) { int fm = ferrMao(); if (fm) ferrDesgaste(ferrTipo(fm) == 3 ? 2 : 1); }
+    if (ehTocha(id)) tochaMenos(a.x, a.y, a.z);
     mundo.blocos[a.x][a.z][a.y] = BLOCK_AIR;
     if (a.y + 1 < WORLD_H) {   // plantas e neve em cima caem junto
         unsigned char acima = mundo.blocos[a.x][a.z][a.y + 1];
-        if (acima != BLOCK_AIR && vazio(acima)) mundo.blocos[a.x][a.z][a.y + 1] = BLOCK_AIR;
+        if (acima != BLOCK_AIR && vazio(acima) && !ehTocha(acima)) mundo.blocos[a.x][a.z][a.y + 1] = BLOCK_AIR;
     }
-    editado(a.x, a.z);
+    tochasSemApoio(a.x, a.y, a.z);
+    editado(a.x, a.z, a.y);
     if (sobrevivencia() && colhe) soltar(dropDoBloco(id), 1, a.x + 0.5f, a.y + 0.3f, a.z + 0.5f, 0.8f);
 }
 
@@ -493,12 +653,24 @@ static void colocar() {
     if (!a.ok || !dentroXZ(a.ax, a.az) || a.ay < 0 || a.ay >= WORLD_H) return;
     unsigned char atual = mundo.blocos[a.ax][a.az][a.ay];
     if (!vazio(atual) && !isLiquidId(atual)) return;
+    if (id == BLOCK_TORCH) {   // tocha: precisa de um bloco solido para se apoiar
+        int ex = a.x - a.ax, ey = a.y - a.ay, ez = a.z - a.az;
+        if (!solido(a.x, a.y, a.z) || (abs(ex) + abs(ey) + abs(ez)) != 1) return;
+        int tid = ey == -1 ? BLOCK_TORCH : ey == 1 ? 0 : ex == 1 ? 201 : ex == -1 ? 202 : ez == 1 ? 203 : 204;
+        if (!tid) return;
+        mundo.blocos[a.ax][a.az][a.ay] = (unsigned char)tid;
+        tochaMais(a.ax, a.ay, a.az);
+        somBloco(BLOCK_PLANKS, 0.6f, 0.8f, CAT_BLOCOS);
+        editado(a.ax, a.az, a.ay);
+        if (sobrevivencia()) invGastar(sel);
+        return;
+    }
     if (pos[0] - LARG < a.ax + 1 && pos[0] + LARG > a.ax &&
         pos[1] < a.ay + 1 && pos[1] + ALTURA > a.ay &&
         pos[2] - LARG < a.az + 1 && pos[2] + LARG > a.az) return;   // nao coloca dentro de voce
     mundo.blocos[a.ax][a.az][a.ay] = (unsigned char)id;
     somBloco((unsigned char)id, 0.6f, 0.8f, CAT_BLOCOS);
-    editado(a.ax, a.az);
+    editado(a.ax, a.az, a.ay);
     if (sobrevivencia()) invGastar(sel);
 }
 
@@ -1068,6 +1240,11 @@ static int idxIcone(unsigned char id) {
 }
 
 static void iconeBloco(const Tela* t, unsigned char id, const Ret& r, float margem) {
+    if (id == BLOCK_TORCH && g_blk.id) {   // tocha: desenho 2D da folha de itens
+        float s = r.w - 2 * margem;
+        sprite(g_blk, r.x + margem, r.y + margem, s, s, 16, 432, 16, 16);
+        return;
+    }
     int ix = idxIcone(id);
     if (ix >= 0 && g_blk.id) {
         float c = (float)(ix % 10), l = (float)(ix / 10);
@@ -1472,7 +1649,7 @@ static void nuvensDesenhar() {
     if (!modo) return;
     static std::vector<NV> v;
     v.clear();
-    const float CS = 12.0f, Y0 = 150.0f, ESP = 4.0f;
+    const float CS = 12.0f, Y0 = 110.0f, ESP = 4.0f;
     float off = (float)fmod(agora() * 0.6, 256.0 * CS);
     int R = modo == 2 ? 6 : 8;
     int ci = (int)floorf((pos[0] + off) / CS), cj = (int)floorf(pos[2] / CS);
@@ -1697,6 +1874,29 @@ static void desenhar(Tela* t, bool comHud) {
     diagMarca(25);
     if (!sub) nuvensDesenhar();
     noiteDesenhar();
+    if (!g_tochas.empty() && luzDia() < 0.9f && !sub) {   // luz das tochas: soma o brilho quente por cima da noite
+        glDisable(GL_FOG);
+        glEnable(GL_ALPHA_TEST);
+        glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE);
+        glDepthMask(GL_FALSE);
+        glBindTexture(GL_TEXTURE_2D, t->atlas);
+        for (int cx = 0; cx < CHUNKS; cx++)
+            for (int cz = 0; cz < CHUNKS; cz++) {
+                std::vector<Vertice>& m = malhaLuz[cx][cz];
+                if (m.empty()) continue;
+                float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
+                if (!g_tp && pitch < 50 && pitch > -50 && ddx * fx + ddz * fz < -12) continue;
+                if (ddx * ddx + ddz * ddz > 70.0f * 70.0f) continue;
+                glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &m[0].x);
+                glTexCoordPointer(2, GL_FLOAT, sizeof(Vertice), &m[0].u);
+                glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), m[0].cor);
+                glDrawArrays(GL_TRIANGLES, 0, (GLsizei)m.size());
+            }
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+        glDisable(GL_ALPHA_TEST);
+        glEnable(GL_FOG);
+    }
     diagMarca(26);
 
     // rachaduras no bloco que esta sendo quebrado
@@ -1821,6 +2021,7 @@ static void abrirMundo(Tela* t) {
         nascer();
         vy = 0; yaw = 0; pitch = 0;
     }
+    if (ok) luzTudo(); else luzLiberar();
     diagMarca(2);
     construirTudo();
     diagMarca(3);
