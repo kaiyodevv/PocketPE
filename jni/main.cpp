@@ -1472,7 +1472,7 @@ static void nuvensDesenhar() {
     if (!modo) return;
     static std::vector<NV> v;
     v.clear();
-    const float CS = 12.0f, Y0 = 110.0f, ESP = 4.0f;
+    const float CS = 12.0f, Y0 = 150.0f, ESP = 4.0f;
     float off = (float)fmod(agora() * 0.6, 256.0 * CS);
     int R = modo == 2 ? 6 : 8;
     int ci = (int)floorf((pos[0] + off) / CS), cj = (int)floorf(pos[2] / CS);
