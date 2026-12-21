@@ -64,7 +64,7 @@ struct Mob {
     float vida, inv, hurt, morte;
     float wp, ws;               // animacao das pernas
     float tIA, dirAng; bool andando;
-    float fuga, cd, fuse, somT, flap, idade, fogo;   // flap: (rastejador) tempo furioso depois de apanhar
+    float fuga, cd, fuse, somT, flap, idade, fogo, atordoa;   // flap: (rastejador) tempo furioso depois de apanhar
     bool noChao;
     float cor[3];               // cor da la (ovelha)
 };
@@ -200,8 +200,9 @@ static void danoMob(Mob& m, float d, float fx, float fz) {
     m.inv = 0.5f; m.hurt = 0.5f;
     float dx = m.p[0] - fx, dz = m.p[2] - fz, l = sqrtf(dx * dx + dz * dz);
     if (l < 0.001f) { dx = 1; dz = 0; l = 1; }
-    m.kx = dx / l * 6.0f; m.kz = dz / l * 6.0f;
-    if (m.noChao) { m.vy = 5.0f; m.noChao = false; }
+    m.kx = dx / l * 11.0f; m.kz = dz / l * 11.0f;   // recuo ao levar um golpe
+    m.atordoa = 0.3f;   // fica um instante sem andar, senao o proprio passo anula o recuo
+    if (m.noChao) { m.vy = 6.0f; m.noChao = false; }
     if (m.vida <= 0) {
         m.morte = 0.001f; somMob(m, 2, 1.0f);
         int item = 0, q = 1;
@@ -507,6 +508,8 @@ static void mobUm(Mob& m, int idx, float dt) {
     }
     if (!I.hostil || !temAlvo) {} else if (m.somT -= dt, m.somT <= 0) { m.somT = mRand(6, 14); if (dp < 16) somMob(m, 0, 0.6f); }
 
+    if (m.atordoa > 0) { m.atordoa -= dt; vel = 0; }
+
     // vira devagar na direcao desejada
     if (vivoAI) {
         float d = mWrap(alvoAng - m.ang);
@@ -551,7 +554,7 @@ static void mobUm(Mob& m, int idx, float dt) {
     if (bateu && m.tipo == M_RASTEJADOR && vel > 0 && m.morte <= 0 && !agua) { if (m.vy < 3.2f) m.vy = 3.2f; }   // sobe paredes
     else if (bateu && m.noChao && vel > 0 && m.morte <= 0) m.vy = 8.3f;   // pula degraus
     else if (bateu && agua && vel > 0) m.vy = 3.0f;
-    float ek = 1.0f - 8.0f * dt; if (ek < 0) ek = 0;
+    float ek = 1.0f - 5.0f * dt; if (ek < 0) ek = 0;
     m.kx *= ek; m.kz *= ek;
     if (moverM(m, 1, m.vy * dt)) { m.noChao = m.vy < 0; m.vy = 0; }
     else m.noChao = false;
