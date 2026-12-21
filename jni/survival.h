@@ -86,6 +86,7 @@ static void invGastar(int slot) {
 
 // quanto tempo (em "unidades de dureza") cada bloco demora. Sem ferramentas: dureza * 1,5 s
 static float dureza(unsigned char id) {
+    if (ehTocha(id)) return 0.0f;
     switch (id) {
         case BLOCK_LEAVES: return 0.2f;
         case BLOCK_SNOW_BLOCK: return 0.2f;
@@ -105,6 +106,7 @@ static float dureza(unsigned char id) {
 
 // o que o bloco solta quando quebrado (0 = nada)
 static int dropDoBloco(unsigned char id) {
+    if (ehTocha(id)) return BLOCK_TORCH;
     switch (id) {
         case BLOCK_GRASS: return BLOCK_DIRT;
         case BLOCK_STONE: return BLOCK_COBBLESTONE;
@@ -179,11 +181,12 @@ static Receita REC[MAXREC];
 static int g_nRec = 0;
 static void receitasIniciar() {
     if (g_nRec) return;
-    Receita b[3] = {
+    Receita b[4] = {
         { BLOCK_PLANKS, 4, { { BLOCK_LOG, 1 }, { 0, 0 }, { 0, 0 } }, false },
         { ITEM_GRAVETO, 4, { { BLOCK_PLANKS, 2 }, { 0, 0 }, { 0, 0 } }, false },
-        { BLOCK_CRAFTING_TABLE, 1, { { BLOCK_PLANKS, 4 }, { 0, 0 }, { 0, 0 } }, false } };
-    for (int i = 0; i < 3; i++) REC[g_nRec++] = b[i];
+        { BLOCK_CRAFTING_TABLE, 1, { { BLOCK_PLANKS, 4 }, { 0, 0 }, { 0, 0 } }, false },
+        { BLOCK_TORCH, 4, { { ITEM_CARVAO, 1 }, { ITEM_GRAVETO, 1 }, { 0, 0 } }, false } };
+    for (int i = 0; i < 4; i++) REC[g_nRec++] = b[i];
     static const int mat[4] = { BLOCK_PLANKS, BLOCK_COBBLESTONE, ITEM_LINGOTE, ITEM_DIAMANTE };
     static const int qm[4] = { 3, 1, 3, 2 }, qg[4] = { 2, 2, 2, 1 };   // material e gravetos por tipo
     for (int m = 0; m < 4; m++)
@@ -200,6 +203,7 @@ static const char* nomeItem(int id) {
     switch (id) {
         case BLOCK_PLANKS: return "Planks";
         case BLOCK_CRAFTING_TABLE: return "Crafting Table";
+        case BLOCK_TORCH: return "Torch";
         case ITEM_GRAVETO: return "Sticks";
         case ITEM_OSSO: return "Bone";
         case ITEM_FLECHA: return "Arrow";
