@@ -54,7 +54,7 @@ static const MobInfo MI[M_NTIPOS] = {
     { 0.6f, 1.8f, 20, 2.7f, 0.0f, true  },   // zumbi
     { 0.6f, 1.7f, 20, 2.5f, 0.0f, true  },   // creeper
     { 0.6f, 1.8f, 20, 2.4f, 0.0f, true  },   // arqueiro de ossos
-    { 1.3f, 0.9f, 16, 3.5f, 0.0f, true  },   // rastejador
+    { 1.4f, 0.9f, 16, 3.5f, 0.0f, true  },   // aranha
 };
 
 struct Mob {
@@ -625,7 +625,7 @@ static void mobsAtualizar(float dt) {
 // ---------------------------------------------------------------- modelos (caixas com pernas, do projeto de PSP)
 struct MV { float x, y, z, nx, ny, nz, u, v; };
 enum { R_CABECA, R_CORPO_PLANO, R_CORPO, R_PERNA_A, R_PERNA_B, R_ASA_A, R_ASA_B, R_BRACO_A, R_BRACO_B, R_BRACOJ_A, R_BRACOJ_B, R_ARA };
-struct Parte { int papel; float px, py, pz; std::vector<MV> v; };
+struct Parte { int papel; float px, py, pz; int perna; float bz, by; std::vector<MV> v; };   // perna/bz/by: patas da aranha (numero e giro base)
 struct Modelo { std::vector<Parte> partes; int tex; };
 static Modelo g_modelo[M_NTIPOS];
 static Modelo g_modeloLa, g_modeloJog;
@@ -661,21 +661,9 @@ static void caixa(Parte& P, float x0, float y0, float z0, float x1, float y1, fl
 static void parte(Modelo& M, int papel, float px, float py, float pz,
                   float x0, float y0, float z0, float x1, float y1, float z1,
                   int tx, int ty, int w, int h, int d, bool mirror = false, float grow = 0) {
-    Parte P; P.papel = papel; P.px = px; P.py = py; P.pz = pz;
+    Parte P; P.papel = papel; P.px = px; P.py = py; P.pz = pz; P.perna = -1; P.bz = P.by = 0;
     caixa(P, x0, y0, z0, x1, y1, z1, tx, ty, w, h, d, mirror, grow);
     M.partes.push_back(P);
-}
-
-// gira (z depois y) e desloca os vertices de uma parte ja montada (usado nas patas do rastejador)
-static void rotParte(Parte& P, float rz, float ry, float tx, float ty, float tz) {
-    float cz = cosf(rz), sz = sinf(rz), cy = cosf(ry), sy = sinf(ry);
-    for (size_t i = 0; i < P.v.size(); i++) {
-        MV& v = P.v[i];
-        float x = v.x * cz - v.y * sz, y = v.x * sz + v.y * cz, z = v.z;
-        v.x = x * cy + z * sy + tx; v.y = y + ty; v.z = -x * sy + z * cy + tz;
-        float nx = v.nx * cz - v.ny * sz, ny = v.nx * sz + v.ny * cz, nz = v.nz;
-        v.nx = nx * cy + nz * sy; v.ny = ny; v.nz = -nx * sy + nz * cy;
-    }
 }
 
 static void mobsModelos() {
@@ -751,29 +739,23 @@ static void mobsModelos() {
     parte(*M, R_BRACO_B, 5, 2, 0, -1, -2, -1, 1, 10, 1, 40, 16, 2, 12, 2, true);
     parte(*M, R_PERNA_A, -2, 12, 0, -1, 0, -1, 1, 12, 1, 0, 16, 2, 12, 2);
     parte(*M, R_PERNA_B, 2, 12, 0, -1, 0, -1, 1, 12, 1, 0, 16, 2, 12, 2, true);
-    // rastejador (desenho proprio: 6 patas dobradas, abdomen listrado, 4 olhos)
+    // aranha (modelo e textura do arquivo spider.png do projeto)
     M = &g_modelo[M_RASTEJADOR]; M->tex = 8;
-    parte(*M, R_CABECA, 0, 18, -6.5f, -3, -2.5f, -3, 3, 2.5f, 3, 0, 0, 6, 5, 6);
-    parte(*M, R_CORPO, 0, 18, -1, -3, -2.5f, -2.5f, 3, 2.5f, 2.5f, 24, 0, 6, 5, 5);
-    parte(*M, R_CORPO, 0, 18, 8, -4, -4, -6, 4, 4, 6, 0, 12, 8, 8, 12);
-    static const float fan[3] = { -0.55f, 0.0f, 0.55f }, zp[3] = { -3.0f, -1.0f, 1.0f };
-    for (int lado = 0; lado < 2; lado++)
-        for (int i = 0; i < 3; i++) {
-            float sg = lado == 0 ? -1.0f : 1.0f, yaw = fan[i] * -sg;
-            // segmento de cima: sobe para fora; segmento de baixo: desce ate o chao
-            float a1 = 0.8f * -sg, a2 = -1.35f * -sg;
-            float jx = sg * 10.0f * cosf(0.8f), jy = -10.0f * sinf(0.8f);
-            Parte up, lo;
-            for (int sgm = 0; sgm < 2; sgm++) {
-                Parte P; P.papel = R_ARA; P.px = sg * 3.0f; P.py = 21.0f; P.pz = zp[i];
-                if (sg < 0) caixa(P, -10, -1, -1, 0, 1, 1, 40, 12, 10, 2, 2, false, 0);
-                else        caixa(P, 0, -1, -1, 10, 1, 1, 40, 12, 10, 2, 2, true, 0);
-                if (sgm == 0) rotParte(P, a1, 0, 0, 0, 0);
-                else { rotParte(P, a2, 0, 0, 0, 0); rotParte(P, 0, 0, jx, jy, 0); }
-                rotParte(P, 0, yaw, 0, 0, 0);
-                M->partes.push_back(P);
-            }
+    parte(*M, R_CABECA, 0, 15, -3, -4, -4, -8, 4, 4, 0, 32, 4, 8, 8, 8);
+    parte(*M, R_CORPO, 0, 15, 0, -3, -3, -3, 3, 3, 3, 0, 0, 6, 6, 6);
+    parte(*M, R_CORPO, 0, 15, 9, -5, -4, -6, 5, 4, 6, 0, 12, 10, 8, 12);
+    {
+        static const float sr = 0.78539816f, ur = 0.39269908f;
+        static const float Z[8] = { -sr, sr, -sr * 0.74f, sr * 0.74f, -sr * 0.74f, sr * 0.74f, -sr, sr };
+        static const float Y[8] = { sr, -sr, ur, -ur, -ur, ur, -sr, sr };
+        static const float ZP[8] = { 2, 2, 1, 1, 0, 0, -1, -1 };
+        for (int i = 0; i < 8; i++) {
+            bool dir = (i & 1) != 0;
+            if (!dir) parte(*M, R_ARA, -4, 15, ZP[i], -15, -1, -1, 1, 1, 1, 18, 0, 16, 2, 2);
+            else      parte(*M, R_ARA, 4, 15, ZP[i], -1, -1, -1, 15, 1, 1, 18, 0, 16, 2, 2);
+            M->partes.back().perna = i; M->partes.back().bz = Z[i]; M->partes.back().by = Y[i];
         }
+    }
     // creeper
     M = &g_modelo[M_CREEPER]; M->tex = 6;
     parte(*M, R_CABECA, 0, 6, 0, -4, -8, -4, 4, 0, 4, 0, 0, 8, 8, 8);
@@ -786,41 +768,6 @@ static void mobsModelos() {
 
 // ---------------------------------------------------------------- desenho
 static Tx g_mtx[9];   // 0 porco, 1 vaca, 2 ovelha, 3 la, 4 galinha, 5 zumbi, 6 creeper, 7 arqueiro, 8 rastejador
-
-// textura do rastejador, pintada pelo proprio codigo (64x32)
-static void pxSet(unsigned char* b, int x, int y, int r, int g, int bl) {
-    if (x < 0 || y < 0 || x >= 64 || y >= 32) return;
-    unsigned char* p = b + (y * 64 + x) * 4;
-    p[0] = (unsigned char)r; p[1] = (unsigned char)g; p[2] = (unsigned char)bl; p[3] = 255;
-}
-static void pxRet(unsigned char* b, int x0, int y0, int w, int h, int r, int g, int bl) {
-    for (int y = y0; y < y0 + h; y++) for (int x = x0; x < x0 + w; x++) pxSet(b, x, y, r, g, bl);
-}
-// pinta as 6 faces de uma caixa (mesma organizacao do caixa()): cima, baixo, lados, frente, costas
-static void pintaCaixa(unsigned char* b, int tx, int ty, int w, int h, int d, int r, int g, int bl, unsigned seed) {
-    int R[6][5] = { { tx + d, ty, w, d, 115 }, { tx + d + w, ty, w, d, 65 }, { tx, ty + d, d, h, 88 },
-                    { tx + d, ty + d, w, h, 100 }, { tx + d + w, ty + d, d, h, 88 }, { tx + 2 * d + w, ty + d, w, h, 80 } };
-    for (int k = 0; k < 6; k++)
-        for (int y = R[k][1]; y < R[k][1] + R[k][3]; y++)
-            for (int x = R[k][0]; x < R[k][0] + R[k][2]; x++) {
-                seed = seed * 1664525u + 1013904223u;
-                int n = (int)((seed >> 24) & 15) - 7;
-                int sh = R[k][4];
-                pxSet(b, x, y, r * sh / 100 + n, g * sh / 100 + n, bl * sh / 100 + n);
-            }
-}
-static void pintaCriaturas(unsigned char* sp) {
-    memset(sp, 0, 64 * 32 * 4);
-    // rastejador: casca escura azul-esverdeada com listras laranja
-    pintaCaixa(sp, 0, 0, 6, 5, 6, 40, 58, 66, 21);         // cabeca
-    pintaCaixa(sp, 24, 0, 6, 5, 5, 46, 66, 74, 22);        // torax
-    pintaCaixa(sp, 0, 12, 8, 8, 12, 34, 50, 58, 23);       // abdomen
-    pintaCaixa(sp, 40, 12, 10, 2, 2, 52, 72, 80, 24);      // pata
-    pxSet(sp, 7, 7, 255, 160, 30); pxSet(sp, 10, 7, 255, 160, 30); pxSet(sp, 8, 9, 255, 120, 20); pxSet(sp, 9, 9, 255, 120, 20);
-    for (int y = 12; y < 24; y++) { pxSet(sp, 15, y, 235, 120, 30); pxSet(sp, 16, y, 235, 120, 30); }   // faixa no topo
-    for (int y = 12 + 12; y < 12 + 12 + 8; y += 3) pxRet(sp, 12, y, 8, 1, 235, 120, 30);        // listras dos lados e costas
-    for (int x = 40 + 2; x < 40 + 2 + 10; x += 5) pxRet(sp, x, 14, 1, 2, 235, 120, 30);
-}
 
 static void mobsRecursos() {
     static const char* N[7] = { "mob/pig.png", "mob/cow.png", "mob/sheep.png", "mob/sheep_fur.png",
@@ -839,16 +786,11 @@ static void mobsRecursos() {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     }
-    {   // textura propria do rastejador, pintada pelo codigo
-        static unsigned char sp[64 * 32 * 4];
-        pintaCriaturas(sp);
-        unsigned id = 0;
-        glGenTextures(1, &id);
-        glBindTexture(GL_TEXTURE_2D, id);
+    txLoad(g_mtx[8], "mob/spider.png");   // aranha
+    if (g_mtx[8].id) {
+        glBindTexture(GL_TEXTURE_2D, g_mtx[8].id);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 32, 0, GL_RGBA, GL_UNSIGNED_BYTE, sp);
-        g_mtx[8].id = id; g_mtx[8].w = 64; g_mtx[8].h = 32;
     }
     mobsModelos();
 }
@@ -865,7 +807,14 @@ static void desenhaModelo(const Modelo& M, const Mob& m, float pend, float hx, f
             case R_PERNA_B: rx = -pend; break;
             case R_ASA_A: rz = bob; break;
             case R_ASA_B: rz = -bob; break;
-            case R_ARA: ry = cosf(m.wp * 1.3f + P.pz * 2.0f + (P.px > 0 ? 1.57f : 0.0f)) * 0.5f * m.ws; break;
+            case R_ARA: {   // patas da aranha: giro base + balanco ao andar
+                static const int FASE[4] = { 0, 2, 1, 3 };
+                int k = P.perna >> 1;
+                float sg = (P.perna & 1) ? -1.0f : 1.0f;
+                float c = -cosf(m.wp * 0.6662f * 2 + 3.14159265f * 2 * FASE[k] / 4.0f) * 0.4f * m.ws;
+                float sn = fabsf(sinf(m.wp * 0.6662f + 3.14159265f * 2 * FASE[k] / 4.0f) * 0.4f) * m.ws;
+                ry = P.by + sg * c; rz = P.bz + sg * sn;
+                break; }
             case R_BRACOJ_A: rx = -pend * 0.7f; break;
             case R_BRACOJ_B: rx = pend * 0.7f; break;
             case R_BRACO_A: case R_BRACO_B: {
