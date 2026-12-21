@@ -146,6 +146,7 @@ static float achaChao(int x, int z) {
 static int criarMob(int tipo, float x, float z) {
     float y = achaChao((int)floorf(x), (int)floorf(z));
     if (y < 0) return -1;
+    if (MI[tipo].hostil && luzAt((int)floorf(x), (int)y, (int)floorf(z)) >= 7) return -1;   // perto de tocha nao nasce monstro
     if (MI[tipo].hostil == false) {
         unsigned char sob = bloco((int)floorf(x), (int)y - 1, (int)floorf(z));
         if (sob != BLOCK_GRASS && sob != BLOCK_SAND && sob != BLOCK_DIRT) return -1;
