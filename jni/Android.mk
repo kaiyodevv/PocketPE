@@ -14,7 +14,8 @@ LOCAL_SRC_FILES := main.cpp stubs.cpp \
     feature_tree_oak.cpp feature_tree_pine.cpp feature_tree_spruce.cpp)
 
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/../shim $(LOCAL_PATH) $(LOCAL_PATH)/../psp/src
-LOCAL_CFLAGS := -O2 -march=armv6 -mfloat-abi=softfp -mfpu=vfp
+LOCAL_ARM_MODE := arm
+LOCAL_CFLAGS := -O3 -ffast-math -funroll-loops -march=armv6 -mfloat-abi=softfp -mfpu=vfp
 LOCAL_LDLIBS := -llog -landroid -lEGL -lGLESv1_CM -lOpenSLES
 LOCAL_STATIC_LIBRARIES := android_native_app_glue
 include $(BUILD_SHARED_LIBRARY)
