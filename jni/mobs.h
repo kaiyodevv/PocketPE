@@ -147,6 +147,7 @@ static int criarMob(int tipo, float x, float z) {
     float y = achaChao((int)floorf(x), (int)floorf(z));
     if (y < 0) return -1;
     if (MI[tipo].hostil && luzAt((int)floorf(x), (int)y, (int)floorf(z)) >= 7) return -1;   // perto de tocha nao nasce monstro
+    if (MI[tipo].hostil && luzDia() >= 0.6f && ceuAt((int)floorf(x), (int)y, (int)floorf(z)) > 6) return -1;   // de dia so em lugar escuro
     if (MI[tipo].hostil == false) {
         unsigned char sob = bloco((int)floorf(x), (int)y - 1, (int)floorf(z));
         if (sob != BLOCK_GRASS && sob != BLOCK_SAND && sob != BLOCK_DIRT) return -1;
@@ -596,7 +597,7 @@ static void mobsAtualizar(float dt) {
     }
 
     // novos mobs
-    bool hostis = modoAtual == 0 && dificuldade() > 0 && vidaJog > 0 && luzDia() < 0.6f;   // so de noite
+    bool hostis = modoAtual == 0 && dificuldade() > 0 && vidaJog > 0;   // de dia so nascem em lugares escuros (ver criarMob)
     int maxH = dificuldade() == 1 ? 2 : dificuldade() == 2 ? 3 : 4;
     g_tSpawnH -= dt; g_tSpawnA -= dt;
     if (g_tSpawnH <= 0) {
@@ -622,7 +623,7 @@ static void mobsAtualizar(float dt) {
         Mob& m = g_mob[i];
         if (!m.vivo || !MI[m.tipo].hostil) continue;
         float dx = m.p[0] - pos[0], dz = m.p[2] - pos[2];
-        if (dx * dx + dz * dz > 48 * 48 || modoAtual != 0 || dificuldade() == 0 || (luzDia() > 0.85f && dx * dx + dz * dz > 18 * 18)) m.vivo = false;
+        if (dx * dx + dz * dz > 48 * 48 || modoAtual != 0 || dificuldade() == 0 || (luzDia() > 0.85f && dx * dx + dz * dz > 18 * 18 && ceuAt((int)floorf(m.p[0]), (int)floorf(m.p[1]), (int)floorf(m.p[2])) > 8)) m.vivo = false;
     }
 }
 
@@ -901,7 +902,14 @@ static void mobsDesenhar() {
         glTranslatef(0, -24.125f, 0);
 
         float cr = 1, cg = 1, cb = 1;
-        if (m.hurt > 0 || m.morte > 0) { cg = 0.55f; cb = 0.55f; }
+        {   // dentro de cavernas escuras o bicho tambem fica escuro (a tocha clareia)
+            int px = (int)floorf(m.p[0]), py = (int)floorf(m.p[1] + 0.5f), pz = (int)floorf(m.p[2]);
+            float br = 0.12f + 0.88f * ceuAt(px, py, pz) / 15.0f;
+            float tc = luzAt(px, py, pz) / 14.0f;
+            if (tc > br) br = tc;
+            cr = cg = cb = br;
+        }
+        if (m.hurt > 0 || m.morte > 0) { cg *= 0.55f; cb *= 0.55f; }
         if (piscar) glDisable(GL_LIGHTING);
         glColor4f(cr, cg, cb, 1);
         desenhaModelo(M, m, pend, hx, hy, bob, m.tipo == M_ZUMBI);
