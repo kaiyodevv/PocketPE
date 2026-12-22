@@ -22,6 +22,7 @@ jobs:
       - name: Baixar leitor de PNG e imagens do jogo
         run: |
           curl -fsSLo jni/stb_image.h https://raw.githubusercontent.com/nothings/stb/21866938dc8288aec83f31bb02e655a0d3847cd7/stb_image.h
+          curl -fsSLo jni/stb_vorbis.c https://raw.githubusercontent.com/nothings/stb/21866938dc8288aec83f31bb02e655a0d3847cd7/stb_vorbis.c
           D=psp/data/images
           mkdir -p out/assets/gui/background out/assets/font out/assets/skins out/assets/mob out/assets/hud out/assets/environment
           cp $D/gui/gui_game.png $D/gui/touchgui.png $D/gui/title.png $D/gui/default_world.png $D/gui/background.png out/assets/gui/
@@ -32,6 +33,27 @@ jobs:
           cp assets/gui.png assets/gui2.png assets/gui_blocks.png out/assets/hud/
           cp $D/mob/pig.png $D/mob/cow.png $D/mob/sheep.png $D/mob/sheep_fur.png $D/mob/chicken.png $D/mob/zombie.png $D/mob/creeper.png $D/mob/skeleton.png $D/mob/spider.png out/assets/mob/
           cp psp/data/splashes.txt psp/data/images/terrain.png psp/data/sound/sounds.bin out/assets/
+      - name: Preparar a musica (converte as faixas do PSP para OGG pequeno)
+        run: |
+          sudo apt-get install -y ffmpeg
+          python3 - <<'PY'
+          import struct, subprocess, os
+          os.makedirs('out/assets/music', exist_ok=True)
+          f = open('psp/data/sound/music.bin', 'rb')
+          h = struct.unpack('<4I', f.read(16))
+          n = h[1]
+          idx = []
+          for i in range(n):
+              e = f.read(32)
+              idx.append((e[:24].split(b'\0')[0].decode(),) + struct.unpack('<2I', e[24:32]))
+          base = 16 + 32 * n
+          for nome, off, tam in idx:
+              f.seek(base + off)
+              open('faixa.mp3', 'wb').write(f.read(tam))
+              subprocess.check_call(['ffmpeg', '-loglevel', 'error', '-y', '-i', 'faixa.mp3', '-ac', '1', '-ar', '22050',
+                                     '-c:a', 'libvorbis', '-q:a', '-1', 'out/assets/music/' + nome + '.ogg'])
+              print(nome, os.path.getsize('out/assets/music/' + nome + '.ogg'))
+          PY
       - name: Compilar e assinar
         run: |
           "$HOME/android-ndk-r15c/ndk-build" NDK_PROJECT_PATH=.
