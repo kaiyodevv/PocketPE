@@ -18,6 +18,7 @@
 #include "world/level/levelgen/mcpegen.h"
 #include "audio.h"
 #include "menus.h"
+#include "musica.h"
 
 #define TILES 16
 #define T_NEVE 66     // indices em terrain.png (linha*16 + coluna)
