@@ -32,7 +32,8 @@ static World mundo;
 static bool pronto = false;
 static std::vector<Vertice> malha[CHUNKS][CHUNKS];
 static std::vector<Vertice> malhaAgua[CHUNKS][CHUNKS];
-static std::vector<Vertice> malhaLuz[CHUNKS][CHUNKS];   // faces iluminadas por tochas (desenhadas somando luz)
+static std::vector<Vertice> malhaLuz[CHUNKS][CHUNKS];    // faces iluminadas por tochas (somam luz) - lugares escuros
+static std::vector<Vertice> malhaLuzS[CHUNKS][CHUNKS];   // idem, lugares ao ar livre (so de noite)
 
 //=== LOGICA (sem OpenGL)
 static void (*g_progresso)(float) = 0;   // chamado durante a geracao para atualizar a barra de loading
@@ -167,6 +168,116 @@ static bool tochaPerto(int x, int y, int z) {   // ha alguma tocha a ate 14 bloc
     return false;
 }
 
+// ---- luz do ceu: debaixo da terra fica escuro. Celulas acima do primeiro bloco opaco da coluna veem o ceu (15).
+// As de baixo recebem luz que entra por aberturas laterais e perde 1 por bloco. Guardado so onde precisa.
+static signed char g_alt[WORLD_W][WORLD_D];   // y do primeiro bloco opaco (de cima para baixo); -1 = nenhum
+static unsigned char* g_ceuC[CHUNKS][CHUNKS];
+static std::vector<int> g_filaC;
+static bool opaco(unsigned char id) { return !vazio(id) && !isLiquidId(id) && id != BLOCK_LEAVES && id != BLOCK_GLASS && id != BLOCK_ICE; }
+static int ceuAt(int x, int y, int z) {
+    if (!dentroXZ(x, z) || y >= WORLD_H) return 15;
+    if (y < 0) return 0;
+    if (y > g_alt[x][z]) return 15;
+    const unsigned char* c = g_ceuC[x >> 4][z >> 4];
+    return c ? c[((x & 15) * 16 + (z & 15)) * WORLD_H + y] : 0;
+}
+static void ceuSet(int x, int y, int z, int v) {
+    if (!dentroXZ(x, z) || y < 0 || y >= WORLD_H) return;
+    unsigned char*& c = g_ceuC[x >> 4][z >> 4];
+    if (!c) { if (v <= 0) return; c = (unsigned char*)calloc(16 * 16 * WORLD_H, 1); if (!c) return; }
+    c[((x & 15) * 16 + (z & 15)) * WORLD_H + y] = (unsigned char)v;
+}
+static void ceuAltura(int x, int z) {
+    int y = WORLD_H - 1;
+    while (y >= 0 && !opaco(mundo.blocos[x][z][y])) y--;
+    g_alt[x][z] = (signed char)y;
+}
+static void ceuLiberar() {
+    for (int a = 0; a < CHUNKS; a++) for (int b = 0; b < CHUNKS; b++) if (g_ceuC[a][b]) { free(g_ceuC[a][b]); g_ceuC[a][b] = 0; }
+}
+static void ceuEspalhar() {
+    static const int D[6][3] = { {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1} };
+    size_t h = 0;
+    while (h < g_filaC.size()) {
+        int p = g_filaC[h++];
+        int x = p & 255, z = (p >> 8) & 255, y = (p >> 16) & 255;
+        int l = ceuAt(x, y, z);
+        if (l <= 1) continue;
+        for (int d = 0; d < 6; d++) {
+            int nx = x + D[d][0], ny = y + D[d][1], nz = z + D[d][2];
+            if (!dentroXZ(nx, nz) || ny < 0 || ny >= WORLD_H) continue;
+            if (ny > g_alt[nx][nz]) continue;                   // ja ve o ceu
+            if (opaco(mundo.blocos[nx][nz][ny])) continue;
+            if (ceuAt(nx, ny, nz) >= l - 1) continue;
+            ceuSet(nx, ny, nz, l - 1);
+            g_filaC.push_back(nx | (nz << 8) | (ny << 16));
+        }
+    }
+    g_filaC.clear();
+}
+// celulas debaixo de um teto, coladas (de lado) numa celula que ve o ceu, recebem 14
+static void ceuSementes(int x0, int x1, int z0, int z1, int ylo, int yhi) {
+    static const int D[4][2] = { {1,0}, {-1,0}, {0,1}, {0,-1} };
+    for (int x = x0; x <= x1; x++)
+        for (int z = z0; z <= z1; z++) {
+            int a = g_alt[x][z];
+            for (int d = 0; d < 4; d++) {
+                int nx = x + D[d][0], nz = z + D[d][1];
+                if (!dentroXZ(nx, nz)) continue;
+                int an = g_alt[nx][nz];
+                if (a <= an) continue;
+                int yt = a < yhi ? a : yhi, yb = an + 1 > ylo ? an + 1 : ylo;
+                for (int y = yt; y >= yb; y--)
+                    if (!opaco(mundo.blocos[x][z][y]) && ceuAt(x, y, z) < 14) { ceuSet(x, y, z, 14); g_filaC.push_back(x | (z << 8) | (y << 16)); }
+            }
+        }
+}
+static void ceuTudo() {
+    ceuLiberar();
+    for (int x = 0; x < WORLD_W; x++) for (int z = 0; z < WORLD_D; z++) ceuAltura(x, z);
+    g_filaC.clear();
+    ceuSementes(0, WORLD_W - 1, 0, WORLD_D - 1, 0, WORLD_H - 1);
+    ceuEspalhar();
+}
+static int g_cMinX, g_cMaxX, g_cMinZ, g_cMaxZ;   // area onde a luz do ceu mudou na ultima edicao
+// um bloco mudou em (x,y,z): refaz a luz do ceu ao redor. devolve true se algo mudou
+static bool ceuRegiao(int x, int y, int z) {
+    const int R = 15;
+    int x0 = x - R < 0 ? 0 : x - R, x1 = x + R >= WORLD_W ? WORLD_W - 1 : x + R;
+    int z0 = z - R < 0 ? 0 : z - R, z1 = z + R >= WORLD_D ? WORLD_D - 1 : z + R;
+    int ylo = y - 2 * R < 0 ? 0 : y - 2 * R, yhi = y + R >= WORLD_H ? WORLD_H - 1 : y + R;
+    int ny = yhi - ylo + 1;
+    static std::vector<unsigned char> antes;
+    antes.resize((size_t)(x1 - x0 + 1) * (z1 - z0 + 1) * ny);
+    size_t k = 0;
+    for (int xx = x0; xx <= x1; xx++) for (int zz = z0; zz <= z1; zz++) for (int yy = ylo; yy <= yhi; yy++) antes[k++] = (unsigned char)ceuAt(xx, yy, zz);
+    ceuAltura(x, z);
+    g_filaC.clear();
+    for (int xx = x0 - 1; xx <= x1 + 1; xx++)
+        for (int zz = z0 - 1; zz <= z1 + 1; zz++) {
+            if (!dentroXZ(xx, zz)) continue;
+            bool borda = xx < x0 || xx > x1 || zz < z0 || zz > z1;
+            for (int yy = ylo - 1; yy <= yhi + 1; yy++) {
+                if (yy < 0 || yy >= WORLD_H) continue;
+                bool dentro = !borda && yy >= ylo && yy <= yhi;
+                if (dentro) ceuSet(xx, yy, zz, 0);
+                else if (yy <= g_alt[xx][zz] && ceuAt(xx, yy, zz) > 1) g_filaC.push_back(xx | (zz << 8) | (yy << 16));
+            }
+        }
+    ceuSementes(x0, x1, z0, z1, ylo, yhi);
+    ceuEspalhar();
+    bool mudou = false;
+    g_cMinX = WORLD_W; g_cMaxX = -1; g_cMinZ = WORLD_D; g_cMaxZ = -1;
+    k = 0;
+    for (int xx = x0; xx <= x1; xx++) for (int zz = z0; zz <= z1; zz++) for (int yy = ylo; yy <= yhi; yy++)
+        if (antes[k++] != (unsigned char)ceuAt(xx, yy, zz)) {
+            mudou = true;
+            if (xx < g_cMinX) g_cMinX = xx; if (xx > g_cMaxX) g_cMaxX = xx;
+            if (zz < g_cMinZ) g_cMinZ = zz; if (zz > g_cMaxZ) g_cMaxZ = zz;
+        }
+    return mudou;
+}
+
 // folhas: 0/1 = opacas (rapido), 2 = com buracos (bonito)
 static int folhasBonitas = 0;
 
@@ -236,6 +347,7 @@ static const signed char AOT[6][4][9] = {
 {{0,-1,0,-1,0,0,0,0,-1},{0,-1,0,1,0,0,0,0,-1},{0,-1,0,-1,0,0,0,0,1},{0,-1,0,1,0,0,0,0,1}}};
 static int g_aoPct[4] = {100,100,100,100};
 static int g_aoOn = 0;
+static int g_cvOn = 0, g_cvV[4] = {100,100,100,100};   // brilho pela luz do ceu por canto (%)
 static int g_luzOn = 0, g_luzV[4] = {0,0,0,0};   // luz de tocha por canto (0..255) para a malha de luz
 __attribute__((noinline)) static int aoSolido(int x, int y, int z) {
     if (x < 0 || z < 0 || y < 0 || x >= WORLD_W || z >= WORLD_D || y >= WORLD_H) return 0;
@@ -271,6 +383,24 @@ __attribute__((noinline)) static bool luzFace(int x, int y, int z, int f) {   //
     return any;
 }
 
+// brilho (%) pela luz do ceu nos 4 cantos da face: 12% no escuro total ate 100% ao ar livre
+__attribute__((noinline)) static void ceuFace(int x, int y, int z, int f, bool suave) {
+    for (int k = 0; k < 4; k++) {
+        const signed char* t = AOT[f][k];
+        int bx = x + t[0], by = y + t[1], bz = z + t[2];
+        int v;
+        if (!suave) v = ceuAt(bx, by, bz) * 100 / 15;
+        else {
+            int c[4][3] = { { bx, by, bz }, { bx + t[3], by + t[4], bz + t[5] }, { bx + t[6], by + t[7], bz + t[8] },
+                            { bx + t[3] + t[6], by + t[4] + t[7], bz + t[5] + t[8] } };
+            int soma = 0, n = 0;
+            for (int i = 0; i < 4; i++) if (!aoSolido(c[i][0], c[i][1], c[i][2])) { soma += ceuAt(c[i][0], c[i][1], c[i][2]); n++; }
+            v = n ? soma * 100 / (15 * n) : 0;
+        }
+        g_cvV[k] = 12 + v * 88 / 100;
+    }
+}
+
 __attribute__((noinline)) static void addFace(std::vector<Vertice>& m, int face, int tile, float x, float y, float z, unsigned tinta = 0xFFFFFFFFu) {
     static const float c[6][4][3] = {
         { {0,0,1}, {1,0,1}, {0,1,1}, {1,1,1} },
@@ -298,6 +428,7 @@ __attribute__((noinline)) static void addFace(std::vector<Vertice>& m, int face,
             continue;
         }
         int fa = g_aoOn ? g_aoPct[k] : 100;
+        if (g_cvOn) fa = fa * g_cvV[k] / 100;
         p.cor[0] = (unsigned char)(luz[face] * fa / 100 * (tinta & 255) / 255);
         p.cor[1] = (unsigned char)(luz[face] * fa / 100 * ((tinta >> 8) & 255) / 255);
         p.cor[2] = (unsigned char)(luz[face] * fa / 100 * ((tinta >> 16) & 255) / 255);
@@ -338,7 +469,8 @@ __attribute__((noinline)) static void construirChunk(int cx, int cz) {
     std::vector<Vertice>& m = malha[cx][cz];
     std::vector<Vertice>& ma = malhaAgua[cx][cz];
     std::vector<Vertice>& ml = malhaLuz[cx][cz];
-    m.clear(); ma.clear(); ml.clear();
+    std::vector<Vertice>& mls = malhaLuzS[cx][cz];
+    m.clear(); ma.clear(); ml.clear(); mls.clear();
     bool suave = optSuave();
     bool temLuz = false;
     for (int a = cx - 1; a <= cx + 1; a++) for (int b = cz - 1; b <= cz + 1; b++) if (a >= 0 && b >= 0 && a < CHUNKS && b < CHUNKS && g_luzC[a][b]) temLuz = true;
@@ -359,7 +491,7 @@ __attribute__((noinline)) static void construirChunk(int cx, int cz) {
                             else if (id == 203) g_cOffZ = 0.36f; else g_cOffZ = -0.36f;
                         }
                         addCruz(m, 80, (float)x, (float)y, (float)z, 0xFFFFFFFFu);
-                        addCruz(ml, 80, (float)x, (float)y, (float)z, 0xFFFFFFFFu);
+                        addCruz(ceuAt(x, y, z) >= 12 ? mls : ml, 80, (float)x, (float)y, (float)z, 0xFFFFFFFFu);
                         g_cOffX = g_cOffY = g_cOffZ = 0;
                         continue;
                     }
@@ -380,9 +512,14 @@ __attribute__((noinline)) static void construirChunk(int cx, int cz) {
                     }
                     if (!vis) continue;
                     unsigned cor; int tl = textura(id, f, nevado, &cor);
-                    g_aoOn = 0;
+                    g_aoOn = 0; g_cvOn = 0;
                     if (suave && !liq) { aoCalcular(x, y, z, f); g_aoOn = 1; }
-                    if (temLuz && !liq && luzFace(x, y, z, f)) { g_luzOn = 1; addFace(ml, f, tl, (float)x, (float)y, (float)z, 0xFFFFFFFFu); g_luzOn = 0; }
+                    if (!liq) { ceuFace(x, y, z, f, suave); g_cvOn = 1; }
+                    if (temLuz && !liq && luzFace(x, y, z, f)) {
+                        g_luzOn = 1;
+                        addFace(ceuAt(nx, ny, nz) >= 12 ? mls : ml, f, tl, (float)x, (float)y, (float)z, 0xFFFFFFFFu);
+                        g_luzOn = 0;
+                    }
                     if (liq && (id == BLOCK_WATER || id == BLOCK_CALM_WATER))
                         addFace(ma, f, tl, (float)x, (float)y, (float)z, 0xB4FFFFFFu);
                     else {
@@ -405,7 +542,7 @@ static void construirTudo() {
         for (int cz = 0; cz < CHUNKS; cz++) {
             diagMarca(100 + cx * CHUNKS + cz);
             construirChunk(cx, cz);
-            malha[cx][cz].shrink_to_fit(); malhaAgua[cx][cz].shrink_to_fit(); malhaLuz[cx][cz].shrink_to_fit();   // devolve memoria que sobra
+            malha[cx][cz].shrink_to_fit(); malhaAgua[cx][cz].shrink_to_fit(); malhaLuz[cx][cz].shrink_to_fit(); malhaLuzS[cx][cz].shrink_to_fit();   // devolve memoria que sobra
             diagMarca(200 + cx * CHUNKS + cz);
             if (g_progresso) g_progresso(0.80f + 0.18f * (++feito) / (float)(CHUNKS * CHUNKS));
         }
@@ -416,20 +553,23 @@ static bool sujo = false;   // ha alteracoes ainda nao salvas
 
 static void editado(int x, int z, int y = -1) {
     sujo = true;
-    int cx = x >> 4, cz = z >> 4;
-    if (y >= 0 && (g_luzSujo || tochaPerto(x, y, z))) {
-        g_luzSujo = false;   // a luz mudou: refaz e reconstroi os pedacos que ela alcanca
-        luzRegiao(x, y, z);
-        for (int a = (x - 15) >> 4; a <= (x + 15) >> 4; a++)
-            for (int b = (z - 15) >> 4; b <= (z + 15) >> 4; b++)
-                if (a >= 0 && b >= 0 && a < CHUNKS && b < CHUNKS) construirChunk(a, b);
-        return;
+    int ax0 = x - 1, ax1 = x + 1, az0 = z - 1, az1 = z + 1;   // area (em blocos) cujos pedacos precisam ser refeitos
+    if (y >= 0) {
+        if (ceuRegiao(x, y, z)) {   // a luz do ceu mudou
+            if (g_cMinX - 1 < ax0) ax0 = g_cMinX - 1; if (g_cMaxX + 1 > ax1) ax1 = g_cMaxX + 1;
+            if (g_cMinZ - 1 < az0) az0 = g_cMinZ - 1; if (g_cMaxZ + 1 > az1) az1 = g_cMaxZ + 1;
+        }
+        if (g_luzSujo || tochaPerto(x, y, z)) {   // a luz das tochas mudou
+            g_luzSujo = false;
+            luzRegiao(x, y, z);
+            if (x - 15 < ax0) ax0 = x - 15; if (x + 15 > ax1) ax1 = x + 15;
+            if (z - 15 < az0) az0 = z - 15; if (z + 15 > az1) az1 = z + 15;
+        }
     }
-    construirChunk(cx, cz);
-    if ((x & 15) == 0 && cx > 0) construirChunk(cx - 1, cz);
-    if ((x & 15) == 15 && cx < CHUNKS - 1) construirChunk(cx + 1, cz);
-    if ((z & 15) == 0 && cz > 0) construirChunk(cx, cz - 1);
-    if ((z & 15) == 15 && cz < CHUNKS - 1) construirChunk(cx, cz + 1);
+    int c0 = ax0 >> 4, c1 = ax1 >> 4, d0 = az0 >> 4, d1 = az1 >> 4;
+    if (ax0 < 0) c0 = 0; if (az0 < 0) d0 = 0;
+    if (c1 >= CHUNKS) c1 = CHUNKS - 1; if (d1 >= CHUNKS) d1 = CHUNKS - 1;
+    for (int a = c0; a <= c1; a++) for (int b = d0; b <= d1; b++) construirChunk(a, b);
 }
 
 // --- jogador
@@ -1875,7 +2015,7 @@ static void desenhar(Tela* t, bool comHud) {
     diagMarca(25);
     if (!sub) nuvensDesenhar();
     noiteDesenhar();
-    if (!g_tochas.empty() && luzDia() < 0.9f && !sub) {   // luz das tochas: soma o brilho quente por cima da noite
+    if (!g_tochas.empty() && !sub) {   // luz das tochas: soma o brilho quente por cima (escuro dos lugares fechados e da noite)
         glDisable(GL_FOG);
         glEnable(GL_ALPHA_TEST);
         glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE);
@@ -1883,15 +2023,18 @@ static void desenhar(Tela* t, bool comHud) {
         glBindTexture(GL_TEXTURE_2D, t->atlas);
         for (int cx = 0; cx < CHUNKS; cx++)
             for (int cz = 0; cz < CHUNKS; cz++) {
-                std::vector<Vertice>& m = malhaLuz[cx][cz];
-                if (m.empty()) continue;
                 float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
                 if (!g_tp && pitch < 50 && pitch > -50 && ddx * fx + ddz * fz < -12) continue;
                 if (ddx * ddx + ddz * ddz > 70.0f * 70.0f) continue;
-                glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &m[0].x);
-                glTexCoordPointer(2, GL_FLOAT, sizeof(Vertice), &m[0].u);
-                glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), m[0].cor);
-                glDrawArrays(GL_TRIANGLES, 0, (GLsizei)m.size());
+                for (int qual = 0; qual < 2; qual++) {
+                    if (qual == 1 && luzDia() >= 0.7f) break;   // ao ar livre so de noite
+                    std::vector<Vertice>& m = qual == 0 ? malhaLuz[cx][cz] : malhaLuzS[cx][cz];
+                    if (m.empty()) continue;
+                    glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &m[0].x);
+                    glTexCoordPointer(2, GL_FLOAT, sizeof(Vertice), &m[0].u);
+                    glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), m[0].cor);
+                    glDrawArrays(GL_TRIANGLES, 0, (GLsizei)m.size());
+                }
             }
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
@@ -2017,156 +2160,4 @@ static void abrirMundo(Tela* t) {
     bool ok = !g_pendenteNovo && carregarMundo(caminhoSave);
     if (ok) telaCarga(0.7f);
     if (!ok) {
-        memset(&mundo, 0, sizeof(mundo));
-        gerarMundo(w.semente);
-        nascer();
-        vy = 0; yaw = 0; pitch = 0;
-    }
-    if (ok) luzTudo(); else luzLiberar();
-    diagMarca(2);
-    construirTudo();
-    diagMarca(3);
-    vidaJog = 20.0f; yTopoQueda = pos[1];
-    telaCarga(0.99f);
-    receitasIniciar();
-    diagMarca(4);
-    mobsIniciar();
-    g_dia = 0.22f;
-    diagMarca(5);
-    g_progresso = 0; g_telaCarga = 0;
-    pronto = true;
-    sujo = true;
-    diagMarca(6);
-    salvarMundo(caminhoSave);
-    sujo = false;
-    diagMarca(7);
-    soltaDedos(t);
-    t->fps = 0; t->quadros = 0; t->inicio = agora();
-    U.scr = SC_GAME;
-}
-
-void android_main(android_app* app) {
-    app_dummy();
-    static Tela t;
-    g_app = app;
-    ANativeActivity_setWindowFlags(app->activity, AWINDOW_FLAG_KEEP_SCREEN_ON, 0);   // tela nunca apaga (ligado antes da janela aparecer)
-    g_am = app->activity->assetManager;
-    t.display = EGL_NO_DISPLAY; t.surface = EGL_NO_SURFACE; t.context = EGL_NO_CONTEXT;
-    t.atlas = t.hud = 0; t.largura = t.altura = 1; t.quadros = t.fps = 0; t.inicio = 0;
-    t.pausado = t.inventario = false;
-    for (int i = 0; i < 10; i++) t.dedos[i].ativo = false;
-    const char* dir = (app->activity && app->activity->internalDataPath) ? app->activity->internalDataPath : ".";
-    uiIniciar(dir);
-    if (readAsset("sounds.bin", g_somDados) && !g_somDados.empty()) { somAtualizaVolumes(); somIniciar(&g_somDados[0], g_somDados.size()); }
-    HK.jogar = hookJogar; HK.sairParaTitulo = hookSair; HK.teclado = hookTeclado;
-    app->userData = &t;
-    app->onAppCmd = comando;
-    app->onInputEvent = entrada;
-
-    double ultimo = agora(), ultimoSave = ultimo;
-    float distPasso = 0;
-    for (;;) {
-        int eventos;
-        android_poll_source* fonte;
-        while (ALooper_pollAll(t.display == EGL_NO_DISPLAY ? -1 : 0,
-                               0, &eventos, (void**)&fonte) >= 0) {
-            if (fonte) fonte->process(app, fonte);
-            if (app->destroyRequested) { encerrar(&t); return; }
-        }
-        if (t.display == EGL_NO_DISPLAY) continue;
-
-        double n = agora();
-        float dt = (float)(n - ultimo);
-        ultimo = n;
-        if (dt > 0.05f) dt = 0.05f;
-        if (dt < 0.0005f) dt = 0.0005f;
-
-        if (g_temPendente) { g_temPendente = false; abrirMundo(&t); ultimo = agora(); continue; }
-
-        if (U.scr == SC_GAME && pronto) {
-            int ev = optAutoSave();
-            if (sujo && ev > 0 && n - ultimoSave > ev) { salvarMundo(caminhoSave); ultimoSave = n; }
-            if (!t.inventario) {
-                float jx = 0, jy = 0;
-                if (segurando(&t, P_CIMA)) jy += 1;
-                if (segurando(&t, P_BAIXO)) jy -= 1;
-                if (segurando(&t, P_DIR)) jx += 1;
-                if (segurando(&t, P_ESQ)) jx -= 1;
-                if (jx != 0 && jy != 0) { jx *= 0.707f; jy *= 0.707f; }
-                float px0 = pos[0], pz0 = pos[2];
-                bool tinhaAgua = naAgua(0.4f);
-                if (vidaJog <= 0) { jx = jy = 0; }   // morto: nao anda
-                diagMarca(10);
-                fisica(dt, jx, jy, vidaJog > 0 && segurando(&t, P_PULO));
-                diagMarca(11);
-                if (kbJx != 0 || kbJz != 0) {
-                    moverEixo(0, kbJx * dt); moverEixo(2, kbJz * dt);
-                    float ek = 1.0f - 8.0f * dt; if (ek < 0) ek = 0;
-                    kbJx *= ek; kbJz *= ek;
-                    if (fabsf(kbJx) < 0.05f) kbJx = 0;
-                    if (fabsf(kbJz) < 0.05f) kbJz = 0;
-                }
-                bool temAgua = naAgua(0.4f);
-                if (temAgua && !tinhaAgua) somTocar("random.splash", 0.5f, 1.0f, CAT_JOGADOR);
-                if (noChao && !temAgua) {
-                    distPasso += sqrtf((pos[0] - px0) * (pos[0] - px0) + (pos[2] - pz0) * (pos[2] - pz0));
-                    if (distPasso > 1.7f) {
-                        distPasso = 0;
-                        unsigned char sob = bloco((int)floorf(pos[0]), (int)floorf(pos[1] - 0.2f), (int)floorf(pos[2]));
-                        somBloco(sob, 0.35f, 0.9f + (rand() % 20) / 100.0f, CAT_JOGADOR);
-                    }
-                } else if (!noChao) distPasso = 0.8f;
-
-                // segurar o dedo parado na tela = quebrar bloco (criativo: repete; sobrevivencia: quebra aos poucos)
-                bool minerando = false;
-                for (int i = 0; i < 10; i++) {
-                    Dedo& d = t.dedos[i];
-                    if (!d.ativo || d.papel != P_OLHAR) continue;
-                    if (sobrevivencia()) {
-                        if (n - d.t0 > 0.25) { minerando = true; d.quebrou = true; }
-                    } else if (!d.arrasta && n - d.t0 > 0.4 && n - d.ultimoAcao > 0.3) {
-                        quebrar();
-                        d.quebrou = true;
-                        d.ultimoAcao = n;
-                    }
-                }
-                if (sobrevivencia()) minerar(dt, minerando);
-            } else g_mProg = 0;
-            // queda: dano se cair de mais de 3 blocos
-            if (modoAtual == 0 && vidaJog > 0) {
-                if (naAgua(0.4f)) yTopoQueda = pos[1];
-                else if (noChao) {
-                    float q = yTopoQueda - pos[1];
-                    if (q > 3.2f) {
-                        float dm = floorf(q - 3.0f);
-                        somTocar(dm >= 4 ? "damage.fallbig" : "damage.fallsmall", 0.8f, 1.0f, CAT_JOGADOR);
-                        jogInv = 0;
-                        jogadorDano(dm, pos[0], pos[2], false);
-                    }
-                    yTopoQueda = pos[1];
-                } else if (pos[1] > yTopoQueda) yTopoQueda = pos[1];
-            }
-            diagMarca(12);
-            mobsAtualizar(dt);
-            diagMarca(13);
-            dropsAtualizar(dt);
-            particulasAtualizar(dt);
-            g_dia += dt / 1200.0f; if (g_dia >= 1.0f) g_dia -= 1.0f;
-            diagMarca(14);
-            if (g_suaveVal != (optSuave() ? 1 : 0)) { g_diagAtivo = true; g_diagQuadros = 0; construirTudo(); }   // Smooth Lighting foi ligado/desligado
-            desenhar(&t, true);
-            diagMarca(30);
-            if (g_diagAtivo && ++g_diagQuadros >= 5) diagFim();
-            eglSwapBuffers(t.display, t.surface);
-            if (optFps30()) {
-                double gasto = agora() - n;
-                if (gasto < 0.033) usleep((useconds_t)((0.033 - gasto) * 1e6));
-            }
-        } else {
-            if (U.scr == SC_PAUSE && pronto) desenhar(&t, false);
-            uiQuadro(dt);
-            eglSwapBuffers(t.display, t.surface);
-            usleep(8000);
-        }
-    }
-}
+   
