@@ -98,6 +98,8 @@ static float dureza(unsigned char id) {
         case BLOCK_STONE: return 1.5f;
         case BLOCK_COBBLESTONE: case BLOCK_LOG: case BLOCK_PLANKS: return 2.0f;
         case BLOCK_CRAFTING_TABLE: return 2.5f;
+        case BLOCK_CHEST: return 2.5f;
+        case BLOCK_FURNACE: case BLOCK_FURNACE_LIT: return 3.5f;
         case BLOCK_ORE_COAL: case BLOCK_ORE_IRON: case BLOCK_ORE_GOLD: case BLOCK_ORE_DIAMOND:
         case BLOCK_ORE_REDSTONE: case BLOCK_ORE_LAPIS: return 3.0f;
         default: return 1.0f;
@@ -112,7 +114,7 @@ static int dropDoBloco(unsigned char id) {
         case BLOCK_STONE: return BLOCK_COBBLESTONE;
         case BLOCK_LEAVES: case BLOCK_ICE: case BLOCK_SNOW_BLOCK: case BLOCK_GLASS: return 0;
         case BLOCK_ORE_COAL: return ITEM_CARVAO;
-        case BLOCK_ORE_IRON: return ITEM_LINGOTE;      // sem fornalha: o minerio ja solta o lingote
+        case BLOCK_FURNACE_LIT: return BLOCK_FURNACE;
         case BLOCK_ORE_DIAMOND: return ITEM_DIAMANTE;
         default: return id;
     }
@@ -128,17 +130,17 @@ static int blocoFerr(unsigned char id) {
     switch (id) {
         case BLOCK_STONE: case BLOCK_COBBLESTONE: case BLOCK_SANDSTONE: case BLOCK_ICE:
         case BLOCK_ORE_COAL: case BLOCK_ORE_IRON: case BLOCK_ORE_GOLD: case BLOCK_ORE_DIAMOND:
-        case BLOCK_ORE_REDSTONE: case BLOCK_ORE_LAPIS: return 0;
+        case BLOCK_ORE_REDSTONE: case BLOCK_ORE_LAPIS: case BLOCK_FURNACE: case BLOCK_FURNACE_LIT: return 0;
         case BLOCK_DIRT: case BLOCK_GRASS: case BLOCK_SAND: case BLOCK_GRAVEL: case BLOCK_CLAY:
         case BLOCK_SNOW_BLOCK: return 1;
-        case BLOCK_LOG: case BLOCK_PLANKS: case BLOCK_CRAFTING_TABLE: return 2;
+        case BLOCK_LOG: case BLOCK_PLANKS: case BLOCK_CRAFTING_TABLE: case BLOCK_CHEST: return 2;
         default: return -1;
     }
 }
 // material minimo da picareta para o bloco soltar algo (-1 = qualquer mao)
 static int blocoMatMin(unsigned char id) {
     switch (id) {
-        case BLOCK_STONE: case BLOCK_COBBLESTONE: case BLOCK_SANDSTONE: case BLOCK_ORE_COAL: return 0;
+        case BLOCK_STONE: case BLOCK_COBBLESTONE: case BLOCK_SANDSTONE: case BLOCK_ORE_COAL: case BLOCK_FURNACE: case BLOCK_FURNACE_LIT: return 0;
         case BLOCK_ORE_IRON: case BLOCK_ORE_LAPIS: return 1;
         case BLOCK_ORE_GOLD: case BLOCK_ORE_DIAMOND: case BLOCK_ORE_REDSTONE: return 2;
         default: return -1;
@@ -187,6 +189,8 @@ static void receitasIniciar() {
         { BLOCK_CRAFTING_TABLE, 1, { { BLOCK_PLANKS, 4 }, { 0, 0 }, { 0, 0 } }, false },
         { BLOCK_TORCH, 4, { { ITEM_CARVAO, 1 }, { ITEM_GRAVETO, 1 }, { 0, 0 } }, false } };
     for (int i = 0; i < 4; i++) REC[g_nRec++] = b[i];
+    { Receita r = { BLOCK_CHEST, 1, { { BLOCK_PLANKS, 8 }, { 0, 0 }, { 0, 0 } }, true }; REC[g_nRec++] = r; }
+    { Receita r = { BLOCK_FURNACE, 1, { { BLOCK_COBBLESTONE, 8 }, { 0, 0 }, { 0, 0 } }, true }; REC[g_nRec++] = r; }
     static const int mat[4] = { BLOCK_PLANKS, BLOCK_COBBLESTONE, ITEM_LINGOTE, ITEM_DIAMANTE };
     static const int qm[4] = { 3, 1, 3, 2 }, qg[4] = { 2, 2, 2, 1 };   // material e gravetos por tipo
     for (int m = 0; m < 4; m++)
@@ -204,6 +208,15 @@ static const char* nomeItem(int id) {
         case BLOCK_PLANKS: return "Planks";
         case BLOCK_CRAFTING_TABLE: return "Crafting Table";
         case BLOCK_TORCH: return "Torch";
+        case BLOCK_CHEST: return "Chest";
+        case BLOCK_FURNACE: case BLOCK_FURNACE_LIT: return "Furnace";
+        case BLOCK_ORE_IRON: return "Iron Ore";
+        case BLOCK_COBBLESTONE: return "Cobblestone";
+        case BLOCK_SAND: return "Sand";
+        case BLOCK_GLASS: return "Glass";
+        case BLOCK_STONE: return "Stone";
+        case ITEM_CARVAO: return "Coal";
+        case ITEM_LINGOTE: return "Iron Ingot";
         case ITEM_GRAVETO: return "Sticks";
         case ITEM_OSSO: return "Bone";
         case ITEM_FLECHA: return "Arrow";
