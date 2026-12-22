@@ -247,6 +247,7 @@ static void abrirMundo(Tela* t) {
     modoAtual = w.modo;
     memset(&mundo, 0, sizeof(mundo));
     survivalReiniciar();
+    contLimpar();
     g_mProg = 0; g_mx = -1;
     for (int c = 0; c < CHUNKS; c++) for (int d = 0; d < CHUNKS; d++) { malha[c][d].clear(); malhaAgua[c][d].clear(); }
     folhasBonitas = (g_opt[2][2] == 2) ? 1 : 0;
@@ -389,6 +390,7 @@ void android_main(android_app* app) {
             mobsAtualizar(dt);
             diagMarca(13);
             dropsAtualizar(dt);
+            fornAtualizar(dt);
             particulasAtualizar(dt);
             g_dia += dt / 1200.0f; if (g_dia >= 1.0f) g_dia -= 1.0f;
             diagMarca(14);
