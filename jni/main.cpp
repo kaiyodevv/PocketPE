@@ -264,6 +264,7 @@ __attribute__((noinline)) static bool luzFace(int x, int y, int z, int f) {   //
         int soma = 0, n = 0;
         for (int i = 0; i < 4; i++) if (!aoSolido(c[i][0], c[i][1], c[i][2])) { soma += luzAt(c[i][0], c[i][1], c[i][2]); n++; }
         int v = n ? soma * 255 / (14 * n) : 0;
+        v = v * v / 255;   // cai mais rapido com a distancia: so perto da tocha fica bem claro
         g_luzV[k] = v;
         if (v > 0) any = true;
     }
@@ -1739,7 +1740,7 @@ static void ceuDesenhar() {
 
 // escurece a tela de noite (cobre o mundo todo com um azul escuro transparente)
 static void noiteDesenhar() {
-    float a = (1.0f - luzDia()) * 0.62f;
+    float a = (1.0f - luzDia()) * 0.78f;
     if (a < 0.01f) return;
     glDisable(GL_FOG); glDisable(GL_TEXTURE_2D); glDisable(GL_CULL_FACE); glDisable(GL_ALPHA_TEST);
     glDisable(GL_DEPTH_TEST);
