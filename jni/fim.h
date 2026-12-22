@@ -322,6 +322,7 @@ void android_main(android_app* app) {
         if (dt < 0.0005f) dt = 0.0005f;
 
         if (g_temPendente) { g_temPendente = false; abrirMundo(&t); ultimo = agora(); continue; }
+        musicaAtualizar(dt, (U.scr == SC_GAME || U.scr == SC_PAUSE) && pronto);
 
         if (U.scr == SC_GAME && pronto) {
             int ev = optAutoSave();
