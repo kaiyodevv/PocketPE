@@ -296,6 +296,7 @@ static void explodir(float cx, float cy, float cz, float R) {
                 unsigned char id = mundo.blocos[x][z][y];
                 if (id == BLOCK_AIR || id == BLOCK_BEDROCK || isLiquidId(id)) continue;
                 if (dist > R * 0.55f && mRand() > (1.0f - dist / R) * 1.7f) continue;
+                if (ehContBloco(id)) contQuebrar(x, y, z);
                 mundo.blocos[x][z][y] = BLOCK_AIR;
                 if (y + 1 < WORLD_H) {
                     unsigned char ac = mundo.blocos[x][z][y + 1];
