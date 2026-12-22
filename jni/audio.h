@@ -33,6 +33,13 @@ static SomVoz g_vozes[SOM_VOZES];
 static int g_somPct[8] = { 100, 100, 100, 100, 100, 100, 100, 100 };   // volumes das opcoes (%)
 static bool g_somOk = false;
 
+// musica de fundo: buffer circular de 16 bits mono (22050 Hz) enchido pela thread do musica.h
+#define MUS_RING 32768
+static short* g_musRing = 0;
+static volatile uint32_t g_musW = 0, g_musR = 0;
+static volatile int g_musVol = 0;       // 0..256
+static volatile int g_musFlush = 0;
+
 // carrega o pacote (ja lido da pasta assets)
 static bool somCarregarPacote(const unsigned char* p, size_t tam) {
     if (tam < 16) return false;
@@ -70,6 +77,14 @@ static void somMisturar(short* saida, int n) {
             frac &= 0xFFFF;
         }
         s.frame = frame; s.frac = frac;
+    }
+    if (g_musRing) {
+        if (g_musFlush) { g_musR = g_musW; g_musFlush = 0; }
+        uint32_t r = g_musR, w = g_musW;
+        __sync_synchronize();
+        int vol = g_musVol;
+        for (int i = 0; i < n && r != w; i++, r++) acc[i] += (g_musRing[r & (MUS_RING - 1)] * vol) >> 8;
+        g_musR = r;
     }
     for (int i = 0; i < n; i++) {
         int x = acc[i];
