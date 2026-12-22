@@ -283,6 +283,11 @@ static int folhasBonitas = 0;
 
 // Indices do terrain.png do projeto de PSP. face: 0 frente, 1 direita, 2 tras, 3 esquerda, 4 topo, 5 base
 // cor: tinta multiplicada (0xAABBGGRR), como o PSP faz com grama, folhas
+static int g_frente = 0;   // face da frente do bau/fornalha que esta sendo desenhado (0 = padrao)
+static bool ehContBloco(unsigned char id);
+static void contQuebrar(int x, int y, int z);
+static int contFrente(int x, int y, int z);
+static bool fornAcesa(unsigned char id) { return id == BLOCK_FURNACE_LIT; }
 __attribute__((noinline)) static int textura(unsigned char id, int face, bool nevado, unsigned* cor) {
     *cor = 0xFFFFFFFFu;
     if (nevado && face == 4) return T_NEVE;
@@ -308,6 +313,9 @@ __attribute__((noinline)) static int textura(unsigned char id, int face, bool ne
         case BLOCK_WOOL: return 64;
         case BLOCK_PLANKS: return 4;
         case BLOCK_CRAFTING_TABLE: return face == 4 ? 43 : face == 5 ? 4 : (face & 1) ? 59 : 60;
+        case BLOCK_CHEST: return face == 4 ? 74 : face == 5 ? 4 : face == g_frente ? 76 : 75;
+        case BLOCK_FURNACE: case BLOCK_FURNACE_LIT:
+            return face >= 4 ? 62 : face == g_frente ? (id == BLOCK_FURNACE_LIT ? 61 : 44) : 45;
         case BLOCK_ORE_COAL: return 34;
         case BLOCK_ORE_IRON: return 33;
         case BLOCK_ORE_GOLD: return 32;
@@ -511,6 +519,7 @@ __attribute__((noinline)) static void construirChunk(int cx, int cz) {
                         vis = vazio(nb) || (!liq && isLiquidId(nb));
                     }
                     if (!vis) continue;
+                    g_frente = ehContBloco(id) ? contFrente(x, y, z) : 0;
                     unsigned cor; int tl = textura(id, f, nevado, &cor);
                     g_aoOn = 0; g_cvOn = 0;
                     if (suave && !liq) { aoCalcular(x, y, z, f); g_aoOn = 1; }
@@ -530,6 +539,7 @@ __attribute__((noinline)) static void construirChunk(int cx, int cz) {
             }
         }
     }
+    g_frente = 0;
     if (cx == 0 && cz == 0) diagMarca(340);
 }
 
@@ -579,10 +589,10 @@ static float vy = 0, yaw = 0, pitch = 0;
 static bool noChao = false;
 static int sel = 0;   // espaco selecionado da barra
 static unsigned char barra[5] = { BLOCK_GRASS, BLOCK_DIRT, BLOCK_STONE, BLOCK_SAND, BLOCK_LOG };
-#define NINV 15
+#define NINV 17
 static const unsigned char INV[NINV] = { BLOCK_GRASS, BLOCK_DIRT, BLOCK_STONE, BLOCK_SAND,
     BLOCK_SANDSTONE, BLOCK_GRAVEL, BLOCK_LOG, BLOCK_LEAVES, BLOCK_SNOW_BLOCK, BLOCK_ICE,
-    BLOCK_CACTUS, BLOCK_ORE_COAL, BLOCK_PLANKS, BLOCK_CRAFTING_TABLE, BLOCK_TORCH };
+    BLOCK_CACTUS, BLOCK_ORE_COAL, BLOCK_PLANKS, BLOCK_CRAFTING_TABLE, BLOCK_TORCH, BLOCK_CHEST, BLOCK_FURNACE };
 
 static bool colide(float x, float y, float z) {
     int x0 = (int)floorf(x - LARG), x1 = (int)floorf(x + LARG);
@@ -716,6 +726,8 @@ static void raioMira(float d[3]) {
 }
 #include "mobs.h"
 #include "survival.h"
+#include "baul.h"
+#include "containers.h"
 
 // --- mirar, quebrar, colocar
 struct Alvo { bool ok; int x, y, z; int ax, ay, az; };
@@ -764,6 +776,7 @@ static void quebrarEm(const Alvo& a) {
     particulasQuebra(id, a.x, a.y, a.z);
     if (sobrevivencia() && dureza(id) >= 0.5f) { int fm = ferrMao(); if (fm) ferrDesgaste(ferrTipo(fm) == 3 ? 2 : 1); }
     if (ehTocha(id)) tochaMenos(a.x, a.y, a.z);
+    if (ehContBloco(id)) contQuebrar(a.x, a.y, a.z);
     mundo.blocos[a.x][a.z][a.y] = BLOCK_AIR;
     if (a.y + 1 < WORLD_H) {   // plantas e neve em cima caem junto
         unsigned char acima = mundo.blocos[a.x][a.z][a.y + 1];
@@ -782,11 +795,16 @@ static void quebrar() {
 }
 
 static bool g_abrirCraft = false;   // pedido para abrir o inventario na aba de receitas
+static int g_abrirCont = -1;        // pedido para abrir um bau/fornalha
 static void colocar() {
     if (atacarMob()) return;
     if (sobrevivencia()) {   // tocar na mesa de trabalho abre as receitas
         Alvo mz = mirar();
         if (mz.ok && mundo.blocos[mz.x][mz.z][mz.y] == BLOCK_CRAFTING_TABLE) { g_abrirCraft = true; return; }
+        if (mz.ok && ehContBloco(mundo.blocos[mz.x][mz.z][mz.y])) {
+            int ci = contGarantir(mz.x, mz.y, mz.z);
+            if (ci >= 0) { g_abrirCont = ci; return; }
+        }
     }
     int id = idNaMao();
     if (id <= 0 || id >= 256) return;
@@ -810,6 +828,12 @@ static void colocar() {
         pos[1] < a.ay + 1 && pos[1] + ALTURA > a.ay &&
         pos[2] - LARG < a.az + 1 && pos[2] + LARG > a.az) return;   // nao coloca dentro de voce
     mundo.blocos[a.ax][a.az][a.ay] = (unsigned char)id;
+    if (ehContBloco((unsigned char)id)) {   // bau/fornalha: guarda para onde a frente olha
+        if (contCriar(a.ax, a.ay, a.az, ehBau((unsigned char)id) ? 1 : 2, frenteParaJogador(a.ax, a.az)) < 0) {
+            mundo.blocos[a.ax][a.az][a.ay] = BLOCK_AIR;   // sem espaco para mais containers
+            return;
+        }
+    }
     somBloco((unsigned char)id, 0.6f, 0.8f, CAT_BLOCOS);
     editado(a.ax, a.az, a.ay);
     if (sobrevivencia()) invGastar(sel);
@@ -868,6 +892,7 @@ static bool salvarMundo(const char* caminho) {
         for (int k = 0; k < NSLOT; k++) { v[k * 2] = g_inv[k].id; v[k * 2 + 1] = g_inv[k].n | (g_inv[k].dano << 8); }
         ok = fwrite("INV1", 1, 4, f) == 4 && fwrite(v, sizeof(v), 1, f) == 1;
     }
+    if (ok) ok = contSalvar(f);   // baus e fornalhas
     ok = (fclose(f) == 0) && ok;
     if (ok) ok = rename(tmp, caminho) == 0;
     else remove(tmp);
@@ -908,6 +933,7 @@ static bool carregarMundo(const char* caminho) {
                     g_inv[k].dano = (ehFerr(id) && dn < DURAB[ferrMat(id)]) ? dn : 0;
                 }
             }
+        contCarregar(f);
     }
     fclose(f);
     if (!ok || s32 < 0 || s32 > 4) return false;
@@ -921,7 +947,7 @@ static bool carregarMundo(const char* caminho) {
 
 
 enum { P_NADA, P_CIMA, P_BAIXO, P_ESQ, P_DIR, P_PULO, P_PAUSA, P_SLOT, P_MAIS,
-       P_OLHAR, P_INV, P_FECHAR, P_ABA, P_REC, P_SUBIR, P_DESCER };
+       P_OLHAR, P_INV, P_FECHAR, P_ABA, P_REC, P_SUBIR, P_DESCER, P_CONT };
 
 struct Dedo {
     bool ativo; int papel, extra;
@@ -957,6 +983,10 @@ static GLuint criarAtlas() {
     static Tx t;
     if (!txLoad(t, "terrain.png")) return 0;
     glBindTexture(GL_TEXTURE_2D, t.id);
+    for (int k = 0; k < 3; k++) {   // texturas do bau nos quadradinhos 74, 75 e 76 (que o jogo nao usa)
+        int tile = 74 + k;
+        glTexSubImage2D(GL_TEXTURE_2D, 0, (tile & 15) * 16, (tile >> 4) * 16, 16, 16, GL_RGBA, GL_UNSIGNED_BYTE, BAU_TEX[k]);
+    }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     return t.id;
@@ -1131,8 +1161,42 @@ static Ret rBarraInv(const Tela* t, int i) {
     return r;
 }
 
+// --- tela de bau / fornalha (g_aba == 2)
+static bool contAberto() { return g_aba == 2 && g_contSel >= 0 && g_contSel < MAXCONT && g_cont[g_contSel].vivo; }
+static float contCelula(const Tela* t) {
+    Ret p = rPainel(t);
+    float a = (p.w - 8) / 9, b = (p.h - 0.14f * t->altura - 8) / 7.4f;
+    return a < b ? a : b;
+}
+static float contX0(const Tela* t) { Ret p = rPainel(t); return p.x + (p.w - 9 * contCelula(t)) / 2; }
+static float contY0(const Tela* t) { Ret p = rPainel(t); return p.y + 0.13f * t->altura; }
+static int contNSlots() { return g_cont[g_contSel].tipo == 1 ? BAU_SLOTS : 3; }
+static Ret rContSlot(const Tela* t, int k) {
+    float s = contCelula(t), x0 = contX0(t), y0 = contY0(t);
+    if (g_cont[g_contSel].tipo == 1) { Ret r = { x0 + (k % 9) * s, y0 + (k / 9) * s, s, s }; return r; }
+    float ss = s * 1.15f, cx = x0 + 4.5f * s;
+    if (k == 0) { Ret r = { cx - 2.3f * s, y0 + 0.1f * s, ss, ss }; return r; }
+    if (k == 1) { Ret r = { cx - 2.3f * s, y0 + 1.75f * s, ss, ss }; return r; }
+    Ret r = { cx + 1.2f * s, y0 + 0.95f * s, ss * 1.2f, ss * 1.2f };
+    return r;
+}
+static Ret rContInv(const Tela* t, int i) {
+    float s = contCelula(t), x0 = contX0(t), y0 = contY0(t);
+    Ret r = { x0 + (i % 9) * s, y0 + 3.4f * s + (i / 9) * s, s, s };
+    return r;
+}
+
 static int papelPara(const Tela* t, float x, float y, int* extra) {
     *extra = 0;
+    if (t->inventario && contAberto()) {
+        if (dentro(rFechar(t), x, y)) return P_FECHAR;
+        for (int k = 0; k < contNSlots(); k++)
+            if (dentro(rContSlot(t, k), x, y)) { *extra = k; return P_CONT; }
+        for (int i = 0; i < NSLOT; i++)
+            if (dentro(rContInv(t, i), x, y)) { *extra = i; return P_INV; }
+        if (!dentro(rPainel(t), x, y)) return P_FECHAR;
+        return P_NADA;
+    }
     if (t->inventario) {
         if (dentro(rFechar(t), x, y)) return P_FECHAR;
         if (sobrevivencia() && dentro(rAba(t), x, y)) return P_ABA;
@@ -1239,8 +1303,10 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
         if (d.papel == P_SLOT) sel = d.extra;
         else if (d.papel == P_MAIS) { t->inventario = true; g_aba = 0; somClique(); }
         else if (d.papel == P_PAUSA) { somClique(); U.scr = SC_PAUSE; salvarMundo(caminhoSave); soltaDedos(t); return 1; }
+        else if (d.papel == P_CONT) { contParaInventario(d.extra); somClique(); }
         else if (d.papel == P_INV) {
-            if (sobrevivencia()) {   // troca o item tocado com o da barra selecionada
+            if (contAberto()) { contDoInventario(d.extra); somClique(); }
+            else if (sobrevivencia()) {   // troca o item tocado com o da barra selecionada
                 if (d.extra != sel) { Pilha tmp = g_inv[d.extra]; g_inv[d.extra] = g_inv[sel]; g_inv[sel] = tmp; }
                 somClique();
             } else { barra[sel] = INV[d.extra]; if (optItemClassico()) t->inventario = false; somClique(); }
@@ -1296,6 +1362,7 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
                 !t->inventario && !t->pausado) {
                 colocar();
                 if (g_abrirCraft) { g_abrirCraft = false; t->inventario = true; g_aba = 1; g_scroll = 0; somClique(); }
+                if (g_abrirCont >= 0) { g_contSel = g_abrirCont; g_abrirCont = -1; t->inventario = true; g_aba = 2; somClique(); }
             }
             if (d.papel == P_OLHAR) { g_mirAtivo = false; g_mirX = g_mirY = 0; }
             d.ativo = false;
@@ -1370,6 +1437,8 @@ static int idxIcone(unsigned char id) {
         case BLOCK_COBBLESTONE: return 0;
         case BLOCK_PLANKS: return 5;
         case BLOCK_CRAFTING_TABLE: return 72;
+        case BLOCK_CHEST: return 74;
+        case BLOCK_FURNACE: case BLOCK_FURNACE_LIT: return 75;
         case BLOCK_WOOL: return 52;
         case BLOCK_ORE_IRON: return 38;
         case BLOCK_ORE_GOLD: return 39;
@@ -1433,279 +1502,7 @@ static void iconeItem(const Tela* t, int id, int n, const Ret& r, float margem, 
     }
 }
 
-static void desenharHud(Tela* t) {
-    glDisable(GL_ALPHA_TEST);
-    glDisable(GL_FOG);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_TEXTURE_2D);
-    glDisableClientState(GL_COLOR_ARRAY);
-    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glMatrixMode(GL_PROJECTION);
-    glPushMatrix();
-    glLoadIdentity();
-    glOrthof(0, (float)t->largura, (float)t->altura, 0, -1, 1);
-    glMatrixMode(GL_MODELVIEW);
-    glPushMatrix();
-    glLoadIdentity();
-
-    float W = (float)t->largura, H = (float)t->altura;
-
-    g_alfa = 1.0f;
-    if (optBrilho() > 0) quad(0, 0, W, H, 1, 1, 1, optBrilho() * 0.25f);
-    if (flashJog > 0 && modoAtual == 0) quad(0, 0, W, H, 0.85f, 0.05f, 0.05f, (flashJog / 0.45f) * 0.45f);
-    if (msgMorte > 0 && vidaJog <= 0) {
-        quad(0, 0, W, H, 0.5f, 0, 0, 0.55f);
-        float es = H / 80.0f; const char* tm = "You died!";
-        txtRawSombra(W / 2 - txtLarg(tm) * es / 2, H / 2 - 4 * es, tm, 0xFFFFFFFFu, es);
-    }
-    if (optSemHud() && !t->inventario) goto fim_hud;
-    g_alfa = 0.25f + 0.75f * optOpac();
-
-    if (!t->inventario) {
-        // mira
-        if (!optCirculo()) {
-            if (!g_tp) {
-                quad(W / 2 - 6, H / 2 - 1, 12, 2, 1, 1, 1, 0.8f);
-                quad(W / 2 - 1, H / 2 - 6, 2, 12, 1, 1, 1, 0.8f);
-            }
-        } else if (g_mirAtivo && vidaJog > 0) {
-            // circulo do MCPE: aparece onde o dedo toca e vai enchendo enquanto quebra
-            float prog = 0;
-            if (sobrevivencia()) prog = g_mProg;
-            else { double dt0 = agora() - g_mirT0; prog = dt0 > 0.25 ? (float)((dt0 - 0.25) / 0.4) : 0; if (prog > 1) prog = 1; }
-            float R = 0.1f * H, e = 0.012f * H + 1.0f;
-            const int N = 40;
-            float vo[(N + 1) * 4];
-            for (int i = 0; i <= N; i++) {
-                float an = i * 2 * PI / N;
-                vo[i * 4 + 0] = g_mirPx + sinf(an) * (R + e);  vo[i * 4 + 1] = g_mirPy - cosf(an) * (R + e);
-                vo[i * 4 + 2] = g_mirPx + sinf(an) * (R - e);  vo[i * 4 + 3] = g_mirPy - cosf(an) * (R - e);
-            }
-            desenhaV(GL_TRIANGLE_STRIP, vo, (N + 1) * 2, 1, 1, 1, 0.45f);
-            int n2 = (int)(prog * N);
-            if (n2 >= 1) {
-                float va[(N + 1) * 4];
-                for (int i = 0; i <= n2; i++) {
-                    float an = i * 2 * PI / N;
-                    va[i * 4 + 0] = g_mirPx + sinf(an) * (R + e * 1.8f);  va[i * 4 + 1] = g_mirPy - cosf(an) * (R + e * 1.8f);
-                    va[i * 4 + 2] = g_mirPx + sinf(an) * (R - e * 1.8f);  va[i * 4 + 3] = g_mirPy - cosf(an) * (R - e * 1.8f);
-                }
-                desenhaV(GL_TRIANGLE_STRIP, va, (n2 + 1) * 2, 1, 1, 1, 1.0f);
-            }
-        }
-
-        // coracoes e armadura
-        float kh = 1.0f + (optHudTam() - 1.0f) * 0.5f;
-        float hs = 0.046f * H * kh, ox = 0.015f * H, oy = 0.015f * H;
-        if (optBarraTopo()) oy += rSlot(t, 0).h + 0.014f * H;   // coracoes ficam abaixo da barra
-        if (modoAtual == 0) {
-            float gs0 = g_mr, gs1 = g_mg, gs2 = g_mb;
-            g_mr = g_mg = g_mb = 0.22f;                       // coracoes vazios (escuros)
-            for (int i = 0; i < 10; i++)
-                texQuad(t->hud, ox + i * hs, oy, hs, hs, 0, 0, 9.0f / 32, 9.0f / 16);
-            g_mr = gs0; g_mg = gs1; g_mb = gs2;
-            int vi = (int)ceilf(vidaJog);
-            for (int i = 0; i < 10; i++) {
-                if (vi >= 2 * i + 2) texQuad(t->hud, ox + i * hs, oy, hs, hs, 0, 0, 9.0f / 32, 9.0f / 16);
-                else if (vi == 2 * i + 1) texQuad(t->hud, ox + i * hs, oy, hs / 2, hs, 0, 0, 4.5f / 32, 9.0f / 16);
-            }
-        }
-        {
-            float esc = H / 160.0f * kh, ty = oy + (modoAtual == 0 ? hs + 3 : 0);
-            char b[64];
-            g_alfa = 1.0f;
-            if (optMostraFps()) { snprintf(b, sizeof(b), "%d FPS", t->fps); txtRawSombra(ox, ty, b, 0xFFFFFFFFu, esc); ty += 10 * esc; }
-            if (optMostraXYZ()) {
-                snprintf(b, sizeof(b), "X:%.1f Y:%.1f Z:%.1f", pos[0], pos[1], pos[2]);
-                txtRawSombra(ox, ty, b, 0xFFFFFFFFu, esc);
-            }
-            g_alfa = 0.25f + 0.75f * optOpac();
-        }
-
-        // setas (imagem original do Minecraft PE: touchgui.png)
-        for (int p = P_CIMA; p <= P_PULO; p++) {
-            Ret r = rBotao(t, p);
-            bool press = segurando(t, p);
-            if (g_gui.id) {
-                static const float SX[5] = { 2, 54, 28, 80, 108 };   // cima, baixo, esq, dir, pulo
-                static const float SY[5] = { 109, 109, 109, 109, 111 };
-                static const float SW[5] = { 22, 22, 22, 22, 18 };
-                g_mr = g_mg = g_mb = press ? 0.6f : 1.0f;
-                sprite(g_gui, r.x, r.y, r.w, r.h, SX[p - P_CIMA], SY[p - P_CIMA], SW[p - P_CIMA], SW[p - P_CIMA]);
-                g_mr = g_mg = g_mb = 1;
-                continue;
-            }
-            quad(r.x, r.y, r.w, r.h, 0.55f, 0.55f, 0.55f, press ? 0.75f : 0.45f);
-            moldura(r, 1, 0.8f, 0.8f, 0.8f, 0.55f);
-            float cx = r.x + r.w / 2, cy = r.y + r.h / 2, q = r.w * 0.28f;
-            float k = 0.12f;
-            if (p == P_CIMA) triangulo(cx, cy - q, cx - q, cy + q, cx + q, cy + q, k, k, k, 0.85f);
-            if (p == P_BAIXO) triangulo(cx, cy + q, cx - q, cy - q, cx + q, cy - q, k, k, k, 0.85f);
-            if (p == P_ESQ) triangulo(cx - q, cy, cx + q, cy - q, cx + q, cy + q, k, k, k, 0.85f);
-            if (p == P_DIR) triangulo(cx + q, cy, cx - q, cy - q, cx - q, cy + q, k, k, k, 0.85f);
-            if (p == P_PULO) {
-                float s = q * 0.6f;
-                triangulo(cx, cy - s, cx - s, cy, cx + s, cy, k, k, k, 0.85f);
-                triangulo(cx, cy + s, cx - s, cy, cx + s, cy, k, k, k, 0.85f);
-            }
-        }
-        // pausa
-        {
-            Ret r = rBotao(t, P_PAUSA);
-            if (g_gui.id) {
-                g_mr = g_mg = g_mb = segurando(t, P_PAUSA) ? 0.6f : 1.0f;
-                sprite(g_gui, r.x, r.y, r.w, r.h, 202, 66, 15, 15);
-                g_mr = g_mg = g_mb = 1;
-            } else {
-            quad(r.x, r.y, r.w, r.h, 0.55f, 0.55f, 0.55f, 0.45f);
-            moldura(r, 1, 0.8f, 0.8f, 0.8f, 0.55f);
-            quad(r.x + r.w * 0.3f, r.y + r.h * 0.25f, r.w * 0.14f, r.h * 0.5f, 0.9f, 0.9f, 0.9f, 0.9f);
-            quad(r.x + r.w * 0.56f, r.y + r.h * 0.25f, r.w * 0.14f, r.h * 0.5f, 0.9f, 0.9f, 0.9f, 0.9f);
-            }
-        }
-        // barra de blocos
-        {
-            Ret r0 = rSlot(t, 0);
-            float pitchS = r0.w;
-            if (g_gui2.id) {
-                sprite(g_gui2, r0.x, r0.y, pitchS * 6 * 122.0f / 120.0f, r0.h, 0, 0, 122, 22);
-            } else {
-                for (int i = 0; i < 6; i++) {
-                    Ret r = rSlot(t, i);
-                    quad(r.x, r.y, r.w, r.h, 0.05f, 0.05f, 0.05f, 0.6f);
-                    moldura(r, 1, 0.45f, 0.45f, 0.45f, 0.9f);
-                }
-            }
-            for (int i = 0; i < 6; i++) {
-                Ret r = rSlot(t, i);
-                if (i < 5) {
-                    if (sobrevivencia()) iconeItem(t, g_inv[i].n > 0 ? g_inv[i].id : 0, g_inv[i].n, r, r.w * 0.14f, g_inv[i].dano);
-                    else iconeBloco(t, barra[i], r, r.w * 0.14f);
-                }
-                else {
-                    float d = r.w * 0.1f, cy = r.y + r.h / 2 - d / 2;
-                    for (int j = 0; j < 3; j++) quad(r.x + r.w * 0.22f + j * r.w * 0.24f, cy, d, d, 0.9f, 0.9f, 0.9f, 1);
-                }
-            }
-            Ret s = rSlot(t, sel);
-            if (g_gui2.id) {
-                float e = s.w * 0.1f;
-                sprite(g_gui.id ? g_gui : g_gui2, s.x - e, s.y - e, s.w + 2 * e, s.h + 2 * e, 0, 22, 24, 24);
-            } else moldura(s, 2, 1, 1, 1, 1);
-        }
-    } else {
-        quad(0, 0, W, H, 0, 0, 0, 0.6f);
-        Ret p = rPainel(t);
-        quad(p.x, p.y, p.w, p.h, 0.2f, 0.2f, 0.2f, 0.96f);
-        moldura(p, 2, 0.6f, 0.6f, 0.6f, 1);
-        for (int i = 0; i < nInvItens() && !craftAberto(); i++) {
-            Ret r = rInvItem(t, i);
-            if (g_gui2.id) sprite(g_gui2, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0, 0, 22, 22);
-            else quad(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0.1f, 0.1f, 0.1f, 0.8f);
-            bool escolhido;
-            if (sobrevivencia()) {
-                iconeItem(t, g_inv[i].n > 0 ? g_inv[i].id : 0, g_inv[i].n, r, r.w * 0.14f, g_inv[i].dano);
-                escolhido = (i == sel);
-            } else {
-                iconeBloco(t, INV[i], r, r.w * 0.16f);
-                escolhido = (INV[i] == barra[sel]);
-            }
-            if (escolhido) {
-                if (g_gui.id) { float e = r.w * 0.08f; sprite(g_gui, r.x - e, r.y - e, r.w + 2 * e, r.h + 2 * e, 0, 22, 24, 24); }
-                else moldura(r, 2, 1, 1, 1, 1);
-            } else if (sobrevivencia() && i < 5) moldura(r, 1, 0.9f, 0.8f, 0.3f, 0.8f);   // espacos da barra de blocos
-        }
-        if (barraNoInv()) {
-            for (int i = 0; i < 5; i++) {
-                Ret r = rBarraInv(t, i);
-                if (g_gui2.id) sprite(g_gui2, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0, 0, 22, 22);
-                else quad(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0.1f, 0.1f, 0.1f, 0.8f);
-                iconeBloco(t, barra[i], r, r.w * 0.16f);
-                if (i == sel) {
-                    if (g_gui.id) { float e = r.w * 0.08f; sprite(g_gui, r.x - e, r.y - e, r.w + 2 * e, r.h + 2 * e, 0, 22, 24, 24); }
-                    else moldura(r, 2, 1, 1, 1, 1);
-                }
-            }
-        }
-        if (sobrevivencia() && !craftAberto()) {
-            float ga = g_alfa; g_alfa = 1.0f;
-            float es = H / 150.0f; Ret p2 = rPainel(t);
-            txtRawSombra(p2.x + 8, p2.y + 8, "Inventory", 0xFFFFFFFFu, es);
-            txtRawSombra(p2.x + 8, p2.y + 8 + 10 * es, "Tap an item to swap with the selected slot", 0xFFBBBBBBu, es * 0.7f);
-            g_alfa = ga;
-        }
-        if (sobrevivencia()) {
-            float ga = g_alfa; g_alfa = 1.0f;
-            Ret ab = rAba(t);
-            quad(ab.x, ab.y, ab.w, ab.h, 0.3f, 0.35f, 0.6f, 1);
-            moldura(ab, 1, 0.8f, 0.8f, 0.9f, 1);
-            float es = H / 170.0f; const char* tx = craftAberto() ? "Items" : "Craft";
-            txtRawSombra(ab.x + (ab.w - txtLarg(tx) * es) / 2, ab.y + (ab.h - 8 * es) / 2, tx, 0xFFFFFFFFu, es);
-            if (craftAberto()) {
-                bool mp = mesaPerto();
-                Ret p2 = rPainel(t);
-                float es2 = H / 150.0f;
-                txtRawSombra(p2.x + 8, p2.y + 8, mp ? "Crafting Table" : "Crafting", 0xFFFFFFFFu, es2);
-                txtRawSombra(p2.x + 8, p2.y + 8 + 10 * es2, mp ? "Tap a recipe to craft" : "Stand near a Crafting Table for tools", 0xFFBBBBBBu, es2 * 0.7f);
-                float et = H / 190.0f;
-                for (int i = 0; i < NVIS && g_scroll + i < g_nRec; i++) {
-                    const Receita& rc = REC[g_scroll + i];
-                    Ret r = rReceita(t, i);
-                    bool ok = podeFabricar(rc, mp);
-                    if (ok) quad(r.x, r.y, r.w, r.h, 0.18f, 0.38f, 0.18f, 1);
-                    else quad(r.x, r.y, r.w, r.h, 0.12f, 0.12f, 0.12f, 1);
-                    moldura(r, 1, ok ? 0.5f : 0.3f, ok ? 0.8f : 0.3f, ok ? 0.5f : 0.3f, 1);
-                    Ret ic = { r.x + 2, r.y + 1, r.h - 2, r.h - 2 };
-                    iconeItem(t, rc.res, rc.n, ic, ic.w * 0.1f);
-                    float tx0 = ic.x + ic.w + 5;
-                    txtRawSombra(tx0, r.y + r.h * 0.18f, nomeItem(rc.res), ok ? 0xFFFFFFFFu : 0xFF909090u, et);
-                    if (rc.mesa && !mp) txtRawSombra(tx0, r.y + r.h * 0.58f, "Needs Crafting Table", 0xFF6060FFu, et * 0.7f);
-                    int ni = 0; for (int k = 0; k < 3; k++) if (rc.ing[k][0]) ni++;
-                    int q = 0;
-                    for (int k = 0; k < 3; k++) {
-                        if (!rc.ing[k][0]) continue;
-                        float s = r.h - 4;
-                        Ret ir = { r.x + r.w - (ni - q) * s - 2, r.y + 2, s, s };
-                        iconeItem(t, rc.ing[k][0], rc.ing[k][1], ir, s * 0.08f);
-                        q++;
-                    }
-                }
-                for (int b = 0; b < 2; b++) {   // setas de rolar a lista
-                    Ret r = rRolar(t, b == 1);
-                    bool pode = b == 0 ? g_scroll > 0 : g_scroll < g_nRec - NVIS;
-                    quad(r.x, r.y, r.w, r.h, 0.25f, 0.25f, 0.3f, pode ? 1.0f : 0.4f);
-                    moldura(r, 1, 0.7f, 0.7f, 0.8f, pode ? 1.0f : 0.4f);
-                    float cx = r.x + r.w / 2, cy = r.y + r.h / 2, q2 = r.w * 0.28f;
-                    if (b == 0) triangulo(cx - q2, cy + q2, cx + q2, cy + q2, cx, cy - q2, 1, 1, 1, pode ? 1.0f : 0.4f);
-                    else triangulo(cx - q2, cy - q2, cx + q2, cy - q2, cx, cy + q2, 1, 1, 1, pode ? 1.0f : 0.4f);
-                }
-            }
-            g_alfa = ga;
-        }
-        Ret f = rFechar(t);
-        quad(f.x, f.y, f.w, f.h, 0.75f, 0.2f, 0.2f, 0.9f);
-        float cx = f.x + f.w / 2, cy = f.y + f.h / 2, q = f.w * 0.25f;
-        float v[8] = { cx - q, cy - q, cx + q, cy + q, cx + q, cy - q, cx - q, cy + q };
-        linhas(v, 4, 1);
-    }
-
-    if (t->pausado) {
-        quad(0, 0, W, H, 0, 0, 0, 0.55f);
-        float q = 0.1f * H;
-        triangulo(W / 2 - q * 0.7f, H / 2 - q, W / 2 - q * 0.7f, H / 2 + q, W / 2 + q, H / 2, 1, 1, 1, 0.9f);
-    }
-
-fim_hud:
-    g_alfa = 1.0f;
-    glPopMatrix();
-    glMatrixMode(GL_PROJECTION);
-    glPopMatrix();
-    glMatrixMode(GL_MODELVIEW);
-    glDisable(GL_BLEND);
-}
+#include "hud.h"
 
 // ---------------------------------------------------------------- particulas (pedacinhos do bloco quebrado)
 struct Part { bool vivo; float p[3], v[3], vida, tam, u0, v0; unsigned cor; };
