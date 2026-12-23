@@ -64,6 +64,7 @@ static void contQuebrar(int x, int y, int z) {
     int i = contAchar(x, y, z);
     if (i < 0) return;
     Cont& c = g_cont[i];
+    if (dentroXZ(x, z) && y >= 0 && y < WORLD_H && mundo.blocos[x][z][y] == BLOCK_FURNACE_LIT) tochaMenos(x, y, z);   // apaga a luz dela
     int n = c.tipo == 1 ? BAU_SLOTS : 3;
     for (int k = 0; k < n; k++)
         if (c.s[k].n > 0 && c.s[k].id > 0) soltar(c.s[k].id, c.s[k].n, x + 0.5f, y + 0.5f, z + 0.5f, 1.2f);
@@ -151,6 +152,7 @@ static void fornAtualizar(float dt) {
         bool acesa = c.queima > 0;
         if (acesa != (bid == BLOCK_FURNACE_LIT)) {
             mundo.blocos[c.x][c.z][c.y] = acesa ? BLOCK_FURNACE_LIT : BLOCK_FURNACE;
+            if (acesa) tochaMais(c.x, c.y, c.z); else tochaMenos(c.x, c.y, c.z);   // fornalha acesa e uma fonte de luz
             editado(c.x, c.z, c.y);
         }
     }
