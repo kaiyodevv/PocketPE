@@ -147,7 +147,7 @@ static void luzTudo() {   // depois de carregar um mundo: acha todas as tochas e
             const unsigned char* col = mundo.blocos[x][z];
             for (int y = 0; y < WORLD_H; y++) {
                 unsigned char id = col[y];
-                if (id == BLOCK_TORCH || (id >= 201 && id <= 204)) {
+                if (id == BLOCK_TORCH || (id >= 201 && id <= 204) || id == BLOCK_FURNACE_LIT) {   // fornalha acesa tambem ilumina
                     TochaP t = { (unsigned char)x, (unsigned char)z, (unsigned char)y };
                     g_tochas.push_back(t); luzSemente(x, y, z);
                 }
