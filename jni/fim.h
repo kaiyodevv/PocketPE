@@ -1,4 +1,5 @@
 static void desenhar(Tela* t, bool comHud) {
+    double qa = agora();
     float olhoY = pos[1] + ALTURA_OLHOS;
     bool sub = isLiquidId(bloco((int)floorf(pos[0]), (int)floorf(olhoY), (int)floorf(pos[2])));
     float ceu[4]; corCeu(ceu);
@@ -63,27 +64,35 @@ static void desenhar(Tela* t, bool comHud) {
 
     float yr = yaw * PI / 180.0f;
     float fx = sinf(yr), fz = -cosf(yr);
+    {   // campo de visao desta imagem (usado para pular o que esta fora da tela)
+        float asp = (float)t->largura / (t->altura > 0 ? t->altura : 1);
+        float ap = fabsf(pitch); if (ap > 48) ap = 48;
+        g_visFx = fx; g_visFz = fz;
+        g_visTan = 0.5f * asp * 1.05f / (cosf(ap * PI / 180.0f) - 0.5f * sinf(ap * PI / 180.0f));   // conservador: considera o topo/base da tela
+        static const float lim[4] = { 24, 40, 64, 120 };
+        g_distMax = sub ? 20.0f : lim[optDist()] + 8.0f;
+    }
     for (int cx = 0; cx < CHUNKS; cx++)
         for (int cz = 0; cz < CHUNKS; cz++) {
             std::vector<Vertice>& m = malha[cx][cz];
             if (m.empty()) continue;
-            // pula pedacos que ficam atras de voce (se nao estiver olhando para baixo)
             float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
-            if (!g_tp && pitch < 50 && pitch > -50 && ddx * fx + ddz * fz < -12) continue;
-            { static const float lim[4] = { 24, 40, 64, 120 };
-              if (sqrtf(ddx * ddx + ddz * ddz) > lim[optDist()] + 12) continue; }
+            if (!visivelXZ(ddx, ddz, 12.0f)) continue;
+            if (sqrtf(ddx * ddx + ddz * ddz) > g_distMax + 4) continue;
             glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &m[0].x);
             glTexCoordPointer(2, GL_FLOAT, sizeof(Vertice), &m[0].u);
             glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), m[0].cor);
             glDrawArrays(GL_TRIANGLES, 0, (GLsizei)m.size());
         }
 
+    tmedia(g_msT, qa); qa = agora();
     // itens soltos e criaturas
     diagMarca(21);
     dropsDesenhar(t->atlas);
     diagMarca(22);
     mobsDesenhar();
     diagMarca(23);
+    tmedia(g_msM, qa); qa = agora();
     if (g_tp && comHud) jogadorDesenhar();
     glBindTexture(GL_TEXTURE_2D, t->atlas);
     particulasDesenhar();
@@ -99,7 +108,8 @@ static void desenhar(Tela* t, bool comHud) {
             std::vector<Vertice>& m = malhaAgua[cx][cz];
             if (m.empty()) continue;
             float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
-            if (!g_tp && pitch < 50 && pitch > -50 && ddx * fx + ddz * fz < -12) continue;
+            if (!visivelXZ(ddx, ddz, 12.0f)) continue;
+            if (ddx * ddx + ddz * ddz > (g_distMax + 12) * (g_distMax + 12)) continue;
             glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &m[0].x);
             glTexCoordPointer(2, GL_FLOAT, sizeof(Vertice), &m[0].u);
             glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), m[0].cor);
@@ -119,8 +129,8 @@ static void desenhar(Tela* t, bool comHud) {
         for (int cx = 0; cx < CHUNKS; cx++)
             for (int cz = 0; cz < CHUNKS; cz++) {
                 float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
-                if (!g_tp && pitch < 50 && pitch > -50 && ddx * fx + ddz * fz < -12) continue;
-                if (ddx * ddx + ddz * ddz > 70.0f * 70.0f) continue;
+                if (!visivelXZ(ddx, ddz, 12.0f)) continue;
+                if (ddx * ddx + ddz * ddz > 70.0f * 70.0f || ddx * ddx + ddz * ddz > (g_distMax + 12) * (g_distMax + 12)) continue;
                 for (int qual = 0; qual < 2; qual++) {
                     if (qual == 1 && luzDia() >= 0.7f) break;   // ao ar livre so de noite
                     std::vector<Vertice>& m = qual == 0 ? malhaLuz[cx][cz] : malhaLuzS[cx][cz];
@@ -137,6 +147,7 @@ static void desenhar(Tela* t, bool comHud) {
         glEnable(GL_FOG);
     }
     diagMarca(26);
+    tmedia(g_msO, qa); qa = agora();
 
     // rachaduras no bloco que esta sendo quebrado
     if (g_mProg > 0.03f && g_mx >= 0 && sobrevivencia() && comHud) {
@@ -192,6 +203,7 @@ static void desenhar(Tela* t, bool comHud) {
     diagMarca(27);
     if (comHud) desenharHud(t);
     diagMarca(28);
+    tmedia(g_msH, qa);
 
     t->quadros++;
     double decorrido = agora() - t->inicio;
@@ -396,10 +408,11 @@ void android_main(android_app* app) {
             g_dia += dt / 1200.0f; if (g_dia >= 1.0f) g_dia -= 1.0f;
             diagMarca(14);
             if (g_suaveVal != (optSuave() ? 1 : 0)) { g_diagAtivo = true; g_diagQuadros = 0; construirTudo(); }   // Smooth Lighting foi ligado/desligado
+            tmedia(g_msU, n);   // tudo que veio antes do desenho (fisica, criaturas, etc.)
             desenhar(&t, true);
             diagMarca(30);
             if (g_diagAtivo && ++g_diagQuadros >= 5) diagFim();
-            eglSwapBuffers(t.display, t.surface);
+            { double qs = agora(); eglSwapBuffers(t.display, t.surface); tmedia(g_msS, qs); }
             if (optFps30()) {
                 double gasto = agora() - n;
                 if (gasto < 0.033) usleep((useconds_t)((0.033 - gasto) * 1e6));
