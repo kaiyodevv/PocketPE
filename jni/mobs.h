@@ -872,8 +872,8 @@ static void mobsDesenhar() {
         const Mob& m = g_mob[i];
         if (!m.vivo) continue;
         float dx = m.p[0] - pos[0], dz = m.p[2] - pos[2];
-        if (dx * dx + dz * dz > 50 * 50) continue;
-        if (!g_tp && pitch < 55 && pitch > -55 && dx * fx + dz * fz < -2.5f) continue;
+        if (dx * dx + dz * dz > g_distMax * g_distMax) continue;
+        if (!visivelXZ(dx, dz, 2.5f)) continue;
 
         const Modelo& M = g_modelo[m.tipo];
         float pend = cosf(m.wp * 0.6662f) * 1.4f * m.ws;
