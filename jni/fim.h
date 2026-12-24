@@ -39,10 +39,11 @@ static void desenhar(Tela* t, bool comHud) {
         if (dist > 0.3f) dist -= 0.2f;
         for (int i = 0; i < 3; i++) cam[i] += dd[i] * dist;
         if (g_tp == 2) { camYaw = yaw + 180.0f; camPitch = -pitch; }
-    } else if (optBalanco() && g_bobAmt > 0.01f) {
-        float s = sinf(g_bobFase);
-        glTranslatef(s * g_bobAmt * 0.02f, 0, 0);
-        glRotatef(s * g_bobAmt * 0.8f, 0, 0, 1);
+    } else if (optBalanco() && g_bobAmt > 0.0005f) {   // mesma formula do Minecraft: balanco, sobe/desce e inclinacao
+        float A = -g_bobFase, b = g_bobAmt;
+        glTranslatef(sinf(A) * b * 0.5f, -fabsf(cosf(A) * b), 0);
+        glRotatef(sinf(A) * b * 3.0f, 0, 0, 1);
+        glRotatef(fabsf(cosf(A - 0.2f) * b) * 5.0f, 1, 0, 0);
     }
     glRotatef(-camPitch, 1, 0, 0);
     glRotatef(camYaw, 0, 1, 0);
