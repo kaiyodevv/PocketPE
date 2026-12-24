@@ -396,7 +396,7 @@ void android_main(android_app* app) {
                     Dedo& d = t.dedos[i];
                     if (!d.ativo || d.papel != P_OLHAR) continue;
                     if (sobrevivencia()) {
-                        if (n - d.t0 > 0.25) { minerando = true; d.quebrou = true; }
+                        if (!d.arrasta && n - d.t0 > 0.25) { minerando = true; d.quebrou = true; }   // arrastar o dedo = so gira a camera
                     } else if (!d.arrasta && n - d.t0 > 0.4 && n - d.ultimoAcao > 0.3) {
                         quebrar();
                         d.quebrou = true;
