@@ -23,6 +23,12 @@ static void desenhar(Tela* t, bool comHud) {
         glFogfv(GL_FOG_COLOR, ceu);
     }
 
+    {   // campo de visao: abre um pouco ao correr
+        float asp0 = (float)t->largura / (t->altura > 0 ? t->altura : 1), kf = 1.0f + 0.14f * g_fovAmt;
+        glMatrixMode(GL_PROJECTION);
+        glLoadIdentity();
+        glFrustumf(-0.1f * asp0 * kf, 0.1f * asp0 * kf, -0.1f * kf, 0.1f * kf, 0.2f, 150.0f);
+    }
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
     diagMarca(20);
@@ -67,7 +73,7 @@ static void desenhar(Tela* t, bool comHud) {
     float fx = sinf(yr), fz = -cosf(yr);
     {   // campo de visao desta imagem (usado para pular o que esta fora da tela)
         float asp = (float)t->largura / (t->altura > 0 ? t->altura : 1);
-        frustumPreparar(cam, camYaw, camPitch, asp);
+        frustumPreparar(cam, camYaw, camPitch, asp, 1.0f + 0.14f * g_fovAmt);
         static const float lim[4] = { 24, 40, 64, 120 };
         g_distMax = sub ? 20.0f : lim[optDist()] + 8.0f;
     }
@@ -352,6 +358,7 @@ void android_main(android_app* app) {
         if (U.scr == SC_GAME && pronto) {
             int ev = optAutoSave();
             if (sujo && ev > 0 && n - ultimoSave > ev) { salvarMundo(caminhoSave); ultimoSave = n; }
+            if (!segurando(&t, P_CIMA) || t.inventario || vidaJog <= 0) g_correr = false;
             if (!t.inventario) {
                 float jx = 0, jy = 0;
                 if (segurando(&t, P_CIMA)) jy += 1;
@@ -421,6 +428,7 @@ void android_main(android_app* app) {
             g_dia += dt / 1200.0f; if (g_dia >= 1.0f) g_dia -= 1.0f;
             diagMarca(14);
             if (g_suaveVal != (optSuave() ? 1 : 0)) { g_diagAtivo = true; g_diagQuadros = 0; construirTudo(); }   // Smooth Lighting foi ligado/desligado
+            { float kfv = dt * 8.0f; if (kfv > 1) kfv = 1; g_fovAmt += ((g_correr ? 1.0f : 0.0f) - g_fovAmt) * kfv; }
             tmedia(g_msU, n);   // tudo que veio antes do desenho (fisica, criaturas, etc.)
             desenhar(&t, true);
             diagMarca(30);
