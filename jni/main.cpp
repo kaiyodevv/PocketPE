@@ -471,6 +471,8 @@ __attribute__((noinline)) static void addCruz(std::vector<Vertice>& m, int tile,
             }
 }
 
+#define NSEC (WORLD_H / 16)
+static int g_secFim[CHUNKS][CHUNKS][NSEC];   // onde termina cada faixa de 16 blocos de altura na malha principal do pedaco
 __attribute__((noinline)) static void construirChunk(int cx, int cz) {
     static const int dx[6] = { 0, 1, 0, -1, 0, 0 };
     static const int dy[6] = { 0, 0, 0, 0, 1, -1 };
@@ -483,13 +485,21 @@ __attribute__((noinline)) static void construirChunk(int cx, int cz) {
     bool suave = optSuave();
     bool temLuz = false;
     for (int a = cx - 1; a <= cx + 1; a++) for (int b = cz - 1; b <= cz + 1; b++) if (a >= 0 && b >= 0 && a < CHUNKS && b < CHUNKS && g_luzC[a][b]) temLuz = true;
+    int topoC[16][16];
+    for (int lx = 0; lx < 16; lx++)
+        for (int lz = 0; lz < 16; lz++) {
+            int tp = WORLD_H - 1, x = cx * 16 + lx, z = cz * 16 + lz;
+            while (tp > 0 && mundo.blocos[x][z][tp] == BLOCK_AIR) tp--;
+            topoC[lx][lz] = tp;
+        }
+    for (int sec = 0; sec < NSEC; sec++) {   // faixa por faixa de altura: assim cada faixa fica seguida na malha e pode ser pulada se estiver fora da tela
     for (int lx = 0; lx < 16; lx++) {
-        if (cx == 0 && cz == 0) diagMarca(300 + lx);
+        if (cx == 0 && cz == 0 && sec == 0) diagMarca(300 + lx);
         for (int lz = 0; lz < 16; lz++) {
             int x = cx * 16 + lx, z = cz * 16 + lz;
-            int topo = WORLD_H - 1;
-            while (topo > 0 && mundo.blocos[x][z][topo] == BLOCK_AIR) topo--;
-            for (int y = 0; y <= topo; y++) {
+            int topo = topoC[lx][lz];
+            int yFim = sec * 16 + 15; if (yFim > topo) yFim = topo;
+            for (int y = sec * 16; y <= yFim; y++) {
                 unsigned char id = mundo.blocos[x][z][y];
                 if (vazio(id)) {
                     if (ehTocha(id)) {
@@ -539,6 +549,8 @@ __attribute__((noinline)) static void construirChunk(int cx, int cz) {
                 }
             }
         }
+    }
+    g_secFim[cx][cz][sec] = (int)m.size();
     }
     g_frente = 0;
     if (cx == 0 && cz == 0) diagMarca(340);
@@ -655,14 +667,29 @@ static void corCeu(float* c) {
 static float g_bobFase = 0, g_bobAmt = 0;   // balanco da camera ao andar (View Bobbing)
 static float g_jwp = 0, g_jws = 0;            // animacao das pernas do personagem (terceira pessoa)
 static int g_tp = 0;                          // 0 primeira pessoa, 1 camera atras, 2 camera na frente
-// --- campo de visao: pula pedacos/bichos que estao fora da tela (calculado uma vez por quadro em desenhar)
-static float g_visFx = 0, g_visFz = -1, g_visTan = 1.0f, g_distMax = 60.0f;
-static bool visivelXZ(float dx, float dz, float raio) {   // dx,dz = posicao relativa ao jogador
-    if (g_tp || pitch > 48 || pitch < -48) return true;
-    float fw = dx * g_visFx + dz * g_visFz + raio;
-    if (fw < 0) return false;
-    float sd = -dx * g_visFz + dz * g_visFx;
-    return fabsf(sd) <= fw * g_visTan + raio;
+// --- campo de visao: pula o que esta fora da tela (frustum 3D, recalculado a cada imagem em desenhar)
+static float g_fp[5][4];                 // 5 planos: nx, ny, nz, d (dentro quando n.p + d >= 0)
+static float g_distMax = 60.0f;
+static void frustumPreparar(const float cam[3], float yawd, float pitchd, float asp) {
+    float y = yawd * PI / 180.0f, p = pitchd * PI / 180.0f;
+    float sy = sinf(y), cy = cosf(y), sp = sinf(p), cp = cosf(p);
+    float f[3] = { sy * cp, sp, -cy * cp }, r[3] = { cy, 0, sy }, u[3] = { -sy * sp, cp, cy * sp };
+    float tH = 0.5f * asp * 1.05f + 0.03f, tV = 0.5f * 1.05f + 0.03f;
+    for (int k = 0; k < 3; k++) {
+        g_fp[0][k] = f[k] * tH - r[k]; g_fp[1][k] = f[k] * tH + r[k];
+        g_fp[2][k] = f[k] * tV - u[k]; g_fp[3][k] = f[k] * tV + u[k];
+        g_fp[4][k] = f[k];
+    }
+    for (int i = 0; i < 5; i++) g_fp[i][3] = -(g_fp[i][0] * cam[0] + g_fp[i][1] * cam[1] + g_fp[i][2] * cam[2]);
+}
+static bool caixaVisivel(float x0, float y0, float z0, float x1, float y1, float z1) {
+    float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f, cz = (z0 + z1) * 0.5f;
+    float ex = (x1 - x0) * 0.5f, ey = (y1 - y0) * 0.5f, ez = (z1 - z0) * 0.5f;
+    for (int i = 0; i < 5; i++) {
+        const float* n = g_fp[i];
+        if (n[0] * cx + n[1] * cy + n[2] * cz + n[3] + fabsf(n[0]) * ex + fabsf(n[1]) * ey + fabsf(n[2]) * ez < 0) return false;
+    }
+    return true;
 }
 // tempos medios (ms) de cada parte do quadro, mostrados junto do contador de FPS
 static float g_msU = 0, g_msT = 0, g_msM = 0, g_msO = 0, g_msH = 0, g_msS = 0;
@@ -1610,7 +1637,7 @@ static void nuvensDesenhar() {
             if (!g_nuv[(j & 255) * 256 + (i & 255)]) continue;
             float x0 = i * CS - off, z0 = j * CS, x1 = x0 + CS, z1 = z0 + CS;
             float dx = x0 + CS / 2 - pos[0], dz = z0 + CS / 2 - pos[2];
-            if (!visivelXZ(dx, dz, CS)) continue;   // fora da tela
+            if (!caixaVisivel(x0, Y0, z0, x1, Y0 + ESP, z1)) continue;   // fora da tela
             float f = 1.0f - sqrtf(dx * dx + dz * dz) / (R * CS); if (f <= 0) continue;
             unsigned char a = (unsigned char)(215 * (f > 0.5f ? 1.0f : f * 2));
             float ya = Y0, yb = Y0 + (modo == 2 ? ESP : 0);
