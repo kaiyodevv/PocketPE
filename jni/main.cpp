@@ -665,16 +665,19 @@ static void corCeu(float* c) {
     c[3] = 1.0f;
 }
 static float g_bobFase = 0, g_bobAmt = 0;   // balanco da camera ao andar (View Bobbing)
+static bool g_correr = false;               // correndo (toque duplo em andar para frente)
+static double g_cimaT = -10;                // quando o botao de andar para frente foi tocado pela ultima vez
+static float g_fovAmt = 0;                  // 0..1: quanto o campo de visao abriu por causa da corrida
 static float g_jwp = 0, g_jws = 0;            // animacao das pernas do personagem (terceira pessoa)
 static int g_tp = 0;                          // 0 primeira pessoa, 1 camera atras, 2 camera na frente
 // --- campo de visao: pula o que esta fora da tela (frustum 3D, recalculado a cada imagem em desenhar)
 static float g_fp[5][4];                 // 5 planos: nx, ny, nz, d (dentro quando n.p + d >= 0)
 static float g_distMax = 60.0f;
-static void frustumPreparar(const float cam[3], float yawd, float pitchd, float asp) {
+static void frustumPreparar(const float cam[3], float yawd, float pitchd, float asp, float kf) {
     float y = yawd * PI / 180.0f, p = pitchd * PI / 180.0f;
     float sy = sinf(y), cy = cosf(y), sp = sinf(p), cp = cosf(p);
     float f[3] = { sy * cp, sp, -cy * cp }, r[3] = { cy, 0, sy }, u[3] = { -sy * sp, cp, cy * sp };
-    float tH = 0.5f * asp * 1.05f + 0.03f, tV = 0.5f * 1.05f + 0.03f;
+    float tH = 0.5f * asp * kf * 1.05f + 0.03f, tV = 0.5f * kf * 1.05f + 0.03f;
     for (int k = 0; k < 3; k++) {
         g_fp[0][k] = f[k] * tH - r[k]; g_fp[1][k] = f[k] * tH + r[k];
         g_fp[2][k] = f[k] * tV - u[k]; g_fp[3][k] = f[k] * tV + u[k];
@@ -699,7 +702,9 @@ static void tmedia(float& dst, double ini) { dst = dst * 0.9f + (float)((agora()
 static void fisica(float dt, float jx, float jy, bool pula) {
     if (colide(pos[0], pos[1], pos[2])) pos[1] += 0.1f;   // preso dentro de um bloco: sobe
     bool agua = naAgua(0.4f);
+    if (g_correr && (jy <= 0 || agua)) g_correr = false;   // corrida so para frente e fora da agua
     float vel = agua ? 2.6f : 4.3f;
+    if (g_correr) vel *= 1.3f;
     float a = yaw * PI / 180.0f, ca = cosf(a), sa = sinf(a);
     float mx = (jx * ca + jy * sa) * vel;
     float mz = (jx * sa - jy * ca) * vel;
@@ -715,10 +720,12 @@ static void fisica(float dt, float jx, float jy, bool pula) {
     float ox0 = pos[0], oz0 = pos[2];
     bool bx = moverEixo(0, mx * dt);
     bool bz = moverEixo(2, mz * dt);
+    bool degrau = false;
     if (optAutoPulo() && !agua && noChao && (bx || bz) && (jx != 0 || jy != 0)) {   // degrau de 1 bloco: pula sozinho
         float ex = bx ? (mx > 0 ? 0.12f : -0.12f) : 0, ez = bz ? (mz > 0 ? 0.12f : -0.12f) : 0;
-        if (!colide(pos[0] + ex, pos[1] + 1.02f, pos[2] + ez)) { vy = 8.6f; noChao = false; }
+        if (!colide(pos[0] + ex, pos[1] + 1.02f, pos[2] + ez)) { vy = 8.6f; noChao = false; degrau = true; }
     }
+    if (g_correr && (bx || bz) && !degrau && noChao) g_correr = false;   // bateu numa parede: para de correr
     if (moverEixo(1, vy * dt)) { noChao = vy < 0; vy = 0; }
     else noChao = false;
     float dist = sqrtf((pos[0] - ox0) * (pos[0] - ox0) + (pos[2] - oz0) * (pos[2] - oz0));
@@ -1338,6 +1345,10 @@ static int32_t entrada(android_app* app, AInputEvent* ev) {
         d.ativo = true; d.x = x; d.y = y; d.mov = 0; d.sx = x; d.sy = y; d.arrasta = false; d.t0 = agora();
         d.ultimoAcao = 0; d.quebrou = false; d.extra = 0; d.papel = P_NADA;
         d.papel = papelPara(t, x, y, &d.extra);
+        if (d.papel == P_CIMA) {   // toque duplo no botao de andar para frente = correr
+            if (d.t0 - g_cimaT < 0.30 && !t->inventario && !t->pausado) g_correr = true;
+            g_cimaT = d.t0;
+        }
         if (d.papel == P_OLHAR && optCirculo()) {
             g_mirAtivo = true; g_mirPx = x; g_mirPy = y; g_mirT0 = d.t0;
             g_asp = (float)t->largura / t->altura;
