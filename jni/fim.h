@@ -66,9 +66,7 @@ static void desenhar(Tela* t, bool comHud) {
     float fx = sinf(yr), fz = -cosf(yr);
     {   // campo de visao desta imagem (usado para pular o que esta fora da tela)
         float asp = (float)t->largura / (t->altura > 0 ? t->altura : 1);
-        float ap = fabsf(pitch); if (ap > 48) ap = 48;
-        g_visFx = fx; g_visFz = fz;
-        g_visTan = 0.5f * asp * 1.05f / (cosf(ap * PI / 180.0f) - 0.5f * sinf(ap * PI / 180.0f));   // conservador: considera o topo/base da tela
+        frustumPreparar(cam, camYaw, camPitch, asp);
         static const float lim[4] = { 24, 40, 64, 120 };
         g_distMax = sub ? 20.0f : lim[optDist()] + 8.0f;
     }
@@ -77,12 +75,26 @@ static void desenhar(Tela* t, bool comHud) {
             std::vector<Vertice>& m = malha[cx][cz];
             if (m.empty()) continue;
             float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
-            if (!visivelXZ(ddx, ddz, 12.0f)) continue;
             if (sqrtf(ddx * ddx + ddz * ddz) > g_distMax + 4) continue;
+            float bx = cx * 16.0f, bz = cz * 16.0f;
+            if (!caixaVisivel(bx, 0, bz, bx + 16, WORLD_H, bz + 16)) continue;
             glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &m[0].x);
             glTexCoordPointer(2, GL_FLOAT, sizeof(Vertice), &m[0].u);
             glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), m[0].cor);
-            glDrawArrays(GL_TRIANGLES, 0, (GLsizei)m.size());
+            int ini = -1;   // junta faixas de altura vizinhas visiveis em uma chamada so
+            for (int sec = 0; sec <= NSEC; sec++) {
+                bool ve = false;
+                if (sec < NSEC) {
+                    int a = sec ? g_secFim[cx][cz][sec - 1] : 0, b = g_secFim[cx][cz][sec];
+                    ve = b > a && caixaVisivel(bx, sec * 16.0f, bz, bx + 16, sec * 16.0f + 16, bz + 16);
+                }
+                if (ve && ini < 0) ini = sec ? g_secFim[cx][cz][sec - 1] : 0;
+                if (!ve && ini >= 0) {
+                    int fim = g_secFim[cx][cz][sec - 1];
+                    if (fim > ini) glDrawArrays(GL_TRIANGLES, ini, (GLsizei)(fim - ini));
+                    ini = -1;
+                }
+            }
         }
 
     tmedia(g_msT, qa); qa = agora();
@@ -108,8 +120,8 @@ static void desenhar(Tela* t, bool comHud) {
             std::vector<Vertice>& m = malhaAgua[cx][cz];
             if (m.empty()) continue;
             float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
-            if (!visivelXZ(ddx, ddz, 12.0f)) continue;
             if (ddx * ddx + ddz * ddz > (g_distMax + 12) * (g_distMax + 12)) continue;
+            if (!caixaVisivel(cx * 16.0f, 0, cz * 16.0f, cx * 16.0f + 16, WORLD_H, cz * 16.0f + 16)) continue;
             glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &m[0].x);
             glTexCoordPointer(2, GL_FLOAT, sizeof(Vertice), &m[0].u);
             glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), m[0].cor);
@@ -129,8 +141,8 @@ static void desenhar(Tela* t, bool comHud) {
         for (int cx = 0; cx < CHUNKS; cx++)
             for (int cz = 0; cz < CHUNKS; cz++) {
                 float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
-                if (!visivelXZ(ddx, ddz, 12.0f)) continue;
                 if (ddx * ddx + ddz * ddz > 70.0f * 70.0f || ddx * ddx + ddz * ddz > (g_distMax + 12) * (g_distMax + 12)) continue;
+                if (!caixaVisivel(cx * 16.0f, 0, cz * 16.0f, cx * 16.0f + 16, WORLD_H, cz * 16.0f + 16)) continue;
                 for (int qual = 0; qual < 2; qual++) {
                     if (qual == 1 && luzDia() >= 0.7f) break;   // ao ar livre so de noite
                     std::vector<Vertice>& m = qual == 0 ? malhaLuz[cx][cz] : malhaLuzS[cx][cz];
