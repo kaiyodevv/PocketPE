@@ -82,7 +82,11 @@ static void desenharHud(Tela* t) {
             float esc = H / 160.0f * kh, ty = oy + (modoAtual == 0 ? hs + 3 : 0);
             char b[64];
             g_alfa = 1.0f;
-            if (optMostraFps()) { snprintf(b, sizeof(b), "%d FPS", t->fps); txtRawSombra(ox, ty, b, 0xFFFFFFFFu, esc); ty += 10 * esc; }
+            if (optMostraFps()) {
+                snprintf(b, sizeof(b), "%d FPS", t->fps); txtRawSombra(ox, ty, b, 0xFFFFFFFFu, esc); ty += 10 * esc;
+                snprintf(b, sizeof(b), "U%.0f T%.0f M%.0f O%.0f H%.0f S%.0f ms", g_msU, g_msT, g_msM, g_msO, g_msH, g_msS);
+                txtRawSombra(ox, ty, b, 0xFFBBBBBBu, esc * 0.8f); ty += 8 * esc;
+            }
             if (optMostraXYZ()) {
                 snprintf(b, sizeof(b), "X:%.1f Y:%.1f Z:%.1f", pos[0], pos[1], pos[2]);
                 txtRawSombra(ox, ty, b, 0xFFFFFFFFu, esc);
