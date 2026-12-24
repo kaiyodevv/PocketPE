@@ -655,6 +655,19 @@ static void corCeu(float* c) {
 static float g_bobFase = 0, g_bobAmt = 0;   // balanco da camera ao andar (View Bobbing)
 static float g_jwp = 0, g_jws = 0;            // animacao das pernas do personagem (terceira pessoa)
 static int g_tp = 0;                          // 0 primeira pessoa, 1 camera atras, 2 camera na frente
+// --- campo de visao: pula pedacos/bichos que estao fora da tela (calculado uma vez por quadro em desenhar)
+static float g_visFx = 0, g_visFz = -1, g_visTan = 1.0f, g_distMax = 60.0f;
+static bool visivelXZ(float dx, float dz, float raio) {   // dx,dz = posicao relativa ao jogador
+    if (g_tp || pitch > 48 || pitch < -48) return true;
+    float fw = dx * g_visFx + dz * g_visFz + raio;
+    if (fw < 0) return false;
+    float sd = -dx * g_visFz + dz * g_visFx;
+    return fabsf(sd) <= fw * g_visTan + raio;
+}
+// tempos medios (ms) de cada parte do quadro, mostrados junto do contador de FPS
+static float g_msU = 0, g_msT = 0, g_msM = 0, g_msO = 0, g_msH = 0, g_msS = 0;
+static double agora();
+static void tmedia(float& dst, double ini) { dst = dst * 0.9f + (float)((agora() - ini) * 1000.0) * 0.1f; }
 // jx: direita(+) / esquerda(-); jy: frente(+) / tras(-); valores de -1 a 1
 static void fisica(float dt, float jx, float jy, bool pula) {
     if (colide(pos[0], pos[1], pos[2])) pos[1] += 0.1f;   // preso dentro de um bloco: sobe
@@ -1597,6 +1610,7 @@ static void nuvensDesenhar() {
             if (!g_nuv[(j & 255) * 256 + (i & 255)]) continue;
             float x0 = i * CS - off, z0 = j * CS, x1 = x0 + CS, z1 = z0 + CS;
             float dx = x0 + CS / 2 - pos[0], dz = z0 + CS / 2 - pos[2];
+            if (!visivelXZ(dx, dz, CS)) continue;   // fora da tela
             float f = 1.0f - sqrtf(dx * dx + dz * dz) / (R * CS); if (f <= 0) continue;
             unsigned char a = (unsigned char)(215 * (f > 0.5f ? 1.0f : f * 2));
             float ya = Y0, yb = Y0 + (modo == 2 ? ESP : 0);
