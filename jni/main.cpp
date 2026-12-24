@@ -723,9 +723,11 @@ static void fisica(float dt, float jx, float jy, bool pula) {
     else noChao = false;
     float dist = sqrtf((pos[0] - ox0) * (pos[0] - ox0) + (pos[2] - oz0) * (pos[2] - oz0));
     float sp = dt > 0 ? dist / dt : 0;
-    float alvo = (noChao && sp > 0.3f) ? 1.0f : 0.0f;
     float kw = dt * 8.0f; if (kw > 1) kw = 1;
-    g_bobAmt += (alvo - g_bobAmt) * kw;
+    // View Bobbing igual ao do Minecraft: amplitude = velocidade por tick (maximo 0.1), suavizada a cada tick de 1/20 s
+    float alvoB = noChao ? sp / 20.0f : 0.0f; if (alvoB > 0.1f) alvoB = 0.1f;
+    float kb = 1.0f - powf(0.6f, dt * 20.0f);
+    g_bobAmt += (alvoB - g_bobAmt) * kb;
     if (noChao) g_bobFase += dist * 0.6f * PI;
     float ws = sp * 0.2f; if (ws > 1) ws = 1;
     g_jws += (ws - g_jws) * kw;
