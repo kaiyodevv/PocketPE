@@ -95,7 +95,7 @@ static void desenharHud(Tela* t) {
             g_alfa = 1.0f;
             if (optMostraFps()) {
                 snprintf(b, sizeof(b), "%d FPS", t->fps); txtRawSombra(ox, ty, b, 0xFFFFFFFFu, esc); ty += 10 * esc;
-                snprintf(b, sizeof(b), "U%.0f T%.0f M%.0f O%.0f H%.0f S%.0f ms R%d", g_msU, g_msT, g_msM, g_msO, g_msH, g_msS, g_resgates);
+                snprintf(b, sizeof(b), "U%.0f T%.0f M%.0f O%.0f H%.0f S%.0f ms R%d E%x", g_msU, g_msT, g_msM, g_msO, g_msH, g_msS, g_resgates, g_glErr);
                 txtRawSombra(ox, ty, b, 0xFFBBBBBBu, esc * 0.8f); ty += 8 * esc;
             }
             if (optMostraXYZ()) {
