@@ -78,8 +78,19 @@ static void desenharHud(Tela* t) {
                 else if (vi == 2 * i + 1) texQuad(t->hud, ox + i * hs, oy, hs / 2, hs, 0, 0, 4.5f / 32, 9.0f / 16);
             }
         }
+        if (modoAtual == 0) {   // barra de fome, na linha de baixo dos coracoes
+            float fy = oy + hs + 2, gs0 = g_mr, gs1 = g_mg, gs2 = g_mb;
+            g_mr = g_mg = g_mb = 0.22f;
+            for (int i = 0; i < 10; i++) texQuad(t->hud, ox + i * hs, fy, hs, hs, 18.0f / 32, 0, 27.0f / 32, 9.0f / 16);
+            g_mr = gs0; g_mg = gs1; g_mb = gs2;
+            int fi = (int)ceilf(fomeJog);
+            for (int i = 0; i < 10; i++) {
+                if (fi >= 2 * i + 2) texQuad(t->hud, ox + i * hs, fy, hs, hs, 18.0f / 32, 0, 27.0f / 32, 9.0f / 16);
+                else if (fi == 2 * i + 1) texQuad(t->hud, ox + i * hs, fy, hs / 2, hs, 18.0f / 32, 0, 22.5f / 32, 9.0f / 16);
+            }
+        }
         {
-            float esc = H / 160.0f * kh, ty = oy + (modoAtual == 0 ? hs + 3 : 0);
+            float esc = H / 160.0f * kh, ty = oy + (modoAtual == 0 ? 2 * hs + 5 : 0);
             char b[64];
             g_alfa = 1.0f;
             if (optMostraFps()) {
