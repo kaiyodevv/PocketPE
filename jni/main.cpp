@@ -670,6 +670,7 @@ static void corCeu(float* c) {
     }
     c[3] = 1.0f;
 }
+static int g_resgates = 0;   // quantas vezes a protecao contra tela vazia agiu
 static float g_bobFase = 0, g_bobAmt = 0;   // balanco da camera ao andar (View Bobbing)
 static bool g_correr = false;               // correndo (toque duplo em andar para frente)
 static double g_cimaT = -10;                // quando o botao de andar para frente foi tocado pela ultima vez
