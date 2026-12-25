@@ -13,6 +13,7 @@ enum { M_PORCO, M_VACA, M_OVELHA, M_GALINHA, M_ZUMBI, M_CREEPER, M_ARQUEIRO, M_R
 enum { ITEM_PENA = 256, ITEM_COURO, ITEM_POLVORA, ITEM_CARVAO, ITEM_DIAMANTE, ITEM_GRAVETO, ITEM_LINGOTE,
        ITEM_FERR0,                       // 16 ferramentas: ITEM_FERR0 + material*4 + tipo (0 picareta, 1 pa, 2 machado, 3 espada)
        ITEM_OSSO = ITEM_FERR0 + 16, ITEM_FLECHA, ITEM_FIO,
+       ITEM_OURO, ITEM_BIFE_C, ITEM_BIFE, ITEM_FRANGO_C, ITEM_FRANGO, ITEM_PORCO_C, ITEM_PORCO,   // lingote de ouro e comidas (_C = cru)
        ITEM_FIM };
 static float danoArma();                                                       // survival.h
 static void soltar(int id, int n, float x, float y, float z, float forca);   // survival.h
@@ -210,6 +211,7 @@ static void danoMob(Mob& m, float d, float fx, float fz) {
         int item = 0, q = 1;
         switch (m.tipo) {
             case M_OVELHA: item = BLOCK_WOOL; q = 1; break;
+            case M_PORCO: item = ITEM_PORCO_C; q = 1 + rand() % 2; break;
             case M_VACA: item = ITEM_COURO; q = rand() % 3; break;
             case M_GALINHA: item = ITEM_PENA; q = rand() % 3; break;
             case M_CREEPER: item = ITEM_POLVORA; q = rand() % 3; break;
@@ -217,6 +219,8 @@ static void danoMob(Mob& m, float d, float fx, float fz) {
             case M_RASTEJADOR: item = ITEM_FIO; q = rand() % 3; break;
         }
         if (item && q > 0) soltar(item, q, m.p[0], m.p[1] + 0.4f, m.p[2], 1.2f);
+        if (m.tipo == M_VACA) soltar(ITEM_BIFE_C, 1 + rand() % 2, m.p[0], m.p[1] + 0.4f, m.p[2], 1.2f);
+        if (m.tipo == M_GALINHA) soltar(ITEM_FRANGO_C, 1, m.p[0], m.p[1] + 0.4f, m.p[2], 1.2f);
         if (m.tipo == M_ARQUEIRO && rand() % 3) soltar(ITEM_FLECHA, 1 + rand() % 2, m.p[0], m.p[1] + 0.4f, m.p[2], 1.2f);
     }
     else {
