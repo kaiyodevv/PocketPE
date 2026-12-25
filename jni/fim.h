@@ -297,7 +297,7 @@ static void abrirMundo(Tela* t) {
     diagMarca(2);
     construirTudo();
     diagMarca(3);
-    vidaJog = 20.0f; yTopoQueda = pos[1];
+    vidaJog = 20.0f; fomeReiniciar(); yTopoQueda = pos[1];
     telaCarga(0.99f);
     receitasIniciar();
     diagMarca(4);
