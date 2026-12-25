@@ -109,6 +109,7 @@ static void desenhar(Tela* t, bool comHud) {
         }
     }
 
+    { GLenum er = glGetError(); if (er) g_glErr = er; }
     tmedia(g_msT, qa); qa = agora();
     // itens soltos e criaturas
     diagMarca(21);
