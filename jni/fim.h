@@ -356,6 +356,17 @@ void android_main(android_app* app) {
         musicaAtualizar(dt, (U.scr == SC_GAME || U.scr == SC_PAUSE) && pronto);
 
         if (U.scr == SC_GAME && pronto) {
+            // protecao: valores invalidos (NaN) ou jogador fora do mundo deixam a tela so com ceu. Corrige na hora.
+            if (!isfinite(pos[0] + pos[1] + pos[2] + vy + yaw + pitch + g_bobAmt + g_bobFase + g_fovAmt + g_jws + g_jwp) ||
+                pos[1] < -4.0f || pos[1] > WORLD_H + 40.0f || pos[0] < 0 || pos[2] < 0 || pos[0] > WORLD_W || pos[2] > WORLD_D) {
+                g_resgates++;
+                bool ruim = !isfinite(pos[0] + pos[1] + pos[2]) || pos[1] < -4.0f || pos[1] > WORLD_H + 40.0f || pos[0] < 0 || pos[2] < 0 || pos[0] > WORLD_W || pos[2] > WORLD_D;
+                if (!isfinite(yaw)) yaw = 0;
+                if (!isfinite(pitch)) pitch = 0;
+                if (!isfinite(vy)) vy = 0;
+                g_bobAmt = g_bobFase = g_fovAmt = g_jws = g_jwp = 0;
+                if (ruim) { nascer(); vy = 0; noChao = false; yTopoQueda = pos[1]; }
+            }
             int ev = optAutoSave();
             if (sujo && ev > 0 && n - ultimoSave > ev) { salvarMundo(caminhoSave); ultimoSave = n; }
             if (!segurando(&t, P_CIMA) || t.inventario || vidaJog <= 0) g_correr = false;
