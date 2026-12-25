@@ -309,6 +309,11 @@ __attribute__((noinline)) static int textura(unsigned char id, int face, bool ne
         case BLOCK_SNOW_BLOCK: return T_NEVE;
         case BLOCK_BEDROCK: return 17;
         case BLOCK_COBBLESTONE: return 16;
+        case BLOCK_STONE_BRICKS: return 54;
+        case BLOCK_IRON_BLOCK: return 22;
+        case BLOCK_GOLD_BLOCK: return 23;
+        case BLOCK_DIAMOND_BLOCK: return 24;
+        case BLOCK_COAL_BLOCK: return 173;
         case BLOCK_CACTUS: return face == 4 ? 69 : face == 5 ? 71 : 70;
         case BLOCK_PUMPKIN: return face >= 4 ? 102 : 118;
         case BLOCK_WOOL: return 64;
@@ -602,10 +607,11 @@ static float vy = 0, yaw = 0, pitch = 0;
 static bool noChao = false;
 static int sel = 0;   // espaco selecionado da barra
 static unsigned char barra[5] = { BLOCK_GRASS, BLOCK_DIRT, BLOCK_STONE, BLOCK_SAND, BLOCK_LOG };
-#define NINV 17
+#define NINV 22
 static const unsigned char INV[NINV] = { BLOCK_GRASS, BLOCK_DIRT, BLOCK_STONE, BLOCK_SAND,
     BLOCK_SANDSTONE, BLOCK_GRAVEL, BLOCK_LOG, BLOCK_LEAVES, BLOCK_SNOW_BLOCK, BLOCK_ICE,
-    BLOCK_CACTUS, BLOCK_ORE_COAL, BLOCK_PLANKS, BLOCK_CRAFTING_TABLE, BLOCK_TORCH, BLOCK_CHEST, BLOCK_FURNACE };
+    BLOCK_CACTUS, BLOCK_ORE_COAL, BLOCK_PLANKS, BLOCK_CRAFTING_TABLE, BLOCK_TORCH, BLOCK_CHEST, BLOCK_FURNACE,
+    BLOCK_STONE_BRICKS, BLOCK_IRON_BLOCK, BLOCK_GOLD_BLOCK, BLOCK_DIAMOND_BLOCK, BLOCK_COAL_BLOCK };
 
 static bool colide(float x, float y, float z) {
     int x0 = (int)floorf(x - LARG), x1 = (int)floorf(x + LARG);
@@ -856,6 +862,7 @@ static void colocar() {
             if (ci >= 0) { g_abrirCont = ci; return; }
         }
     }
+    if (comerNaMao()) return;
     int id = idNaMao();
     if (id <= 0 || id >= 256) return;
     Alvo a = mirar();
