@@ -95,6 +95,10 @@ static void pilhaLimpa(Pilha& p) { p.id = 0; p.n = 0; p.dano = 0; }
 static int fundirResultado(int id) {
     switch (id) {
         case BLOCK_ORE_IRON: return ITEM_LINGOTE;
+        case BLOCK_ORE_GOLD: return ITEM_OURO;
+        case ITEM_BIFE_C: return ITEM_BIFE;
+        case ITEM_FRANGO_C: return ITEM_FRANGO;
+        case ITEM_PORCO_C: return ITEM_PORCO;
         case BLOCK_SAND: return BLOCK_GLASS;
         case BLOCK_COBBLESTONE: return BLOCK_STONE;
         case BLOCK_LOG: return ITEM_CARVAO;
@@ -105,6 +109,7 @@ static int fundirResultado(int id) {
 static float combustivelTempo(int id) {
     switch (id) {
         case ITEM_CARVAO: return 80.0f;
+        case BLOCK_COAL_BLOCK: return 720.0f;
         case BLOCK_LOG: return 15.0f;
         case BLOCK_PLANKS: case BLOCK_CRAFTING_TABLE: case BLOCK_CHEST: return 7.5f;
         case ITEM_GRAVETO: return 5.0f;
