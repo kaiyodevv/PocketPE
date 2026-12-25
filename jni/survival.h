@@ -24,6 +24,13 @@ static bool itemSprite(int id, float* sx, float* sy) {
         case ITEM_OSSO:     *sx = 496; *sy = 464; return true;
         case ITEM_FLECHA:   *sx = 480; *sy = 448; return true;
         case ITEM_FIO:      *sx = 464; *sy = 448; return true;
+        case ITEM_OURO:     *sx = 336; *sy = 432; return true;
+        case ITEM_BIFE_C:   *sx = 0;   *sy = 448; return true;
+        case ITEM_BIFE:     *sx = 16;  *sy = 448; return true;
+        case ITEM_FRANGO_C: *sx = 32;  *sy = 448; return true;
+        case ITEM_FRANGO:   *sx = 48;  *sy = 448; return true;
+        case ITEM_PORCO_C:  *sx = 448; *sy = 432; return true;
+        case ITEM_PORCO:    *sx = 16;  *sy = 448; return true;
     }
     return false;
 }
@@ -96,7 +103,8 @@ static float dureza(unsigned char id) {
         case BLOCK_GLASS: return 0.3f;
         case BLOCK_SANDSTONE: case BLOCK_WOOL: return 0.8f;
         case BLOCK_STONE: return 1.5f;
-        case BLOCK_COBBLESTONE: case BLOCK_LOG: case BLOCK_PLANKS: return 2.0f;
+        case BLOCK_COBBLESTONE: case BLOCK_LOG: case BLOCK_PLANKS: case BLOCK_STONE_BRICKS: return 2.0f;
+        case BLOCK_IRON_BLOCK: case BLOCK_GOLD_BLOCK: case BLOCK_DIAMOND_BLOCK: case BLOCK_COAL_BLOCK: return 4.0f;
         case BLOCK_CRAFTING_TABLE: return 2.5f;
         case BLOCK_CHEST: return 2.5f;
         case BLOCK_FURNACE: case BLOCK_FURNACE_LIT: return 3.5f;
@@ -129,6 +137,7 @@ static int ferrMao() {   // ferramenta na mao (0 = nenhuma)
 static int blocoFerr(unsigned char id) {
     switch (id) {
         case BLOCK_STONE: case BLOCK_COBBLESTONE: case BLOCK_SANDSTONE: case BLOCK_ICE:
+        case BLOCK_STONE_BRICKS: case BLOCK_IRON_BLOCK: case BLOCK_GOLD_BLOCK: case BLOCK_DIAMOND_BLOCK: case BLOCK_COAL_BLOCK:
         case BLOCK_ORE_COAL: case BLOCK_ORE_IRON: case BLOCK_ORE_GOLD: case BLOCK_ORE_DIAMOND:
         case BLOCK_ORE_REDSTONE: case BLOCK_ORE_LAPIS: case BLOCK_FURNACE: case BLOCK_FURNACE_LIT: return 0;
         case BLOCK_DIRT: case BLOCK_GRASS: case BLOCK_SAND: case BLOCK_GRAVEL: case BLOCK_CLAY:
@@ -140,8 +149,9 @@ static int blocoFerr(unsigned char id) {
 // material minimo da picareta para o bloco soltar algo (-1 = qualquer mao)
 static int blocoMatMin(unsigned char id) {
     switch (id) {
-        case BLOCK_STONE: case BLOCK_COBBLESTONE: case BLOCK_SANDSTONE: case BLOCK_ORE_COAL: case BLOCK_FURNACE: case BLOCK_FURNACE_LIT: return 0;
-        case BLOCK_ORE_IRON: case BLOCK_ORE_LAPIS: return 1;
+        case BLOCK_STONE: case BLOCK_COBBLESTONE: case BLOCK_SANDSTONE: case BLOCK_ORE_COAL: case BLOCK_FURNACE: case BLOCK_FURNACE_LIT:
+        case BLOCK_STONE_BRICKS: case BLOCK_COAL_BLOCK: return 0;
+        case BLOCK_ORE_IRON: case BLOCK_ORE_LAPIS: case BLOCK_IRON_BLOCK: case BLOCK_GOLD_BLOCK: case BLOCK_DIAMOND_BLOCK: return 1;
         case BLOCK_ORE_GOLD: case BLOCK_ORE_DIAMOND: case BLOCK_ORE_REDSTONE: return 2;
         default: return -1;
     }
@@ -178,7 +188,7 @@ static float danoArma() {   // dano de um golpe em um mob (gasta a ferramenta)
 
 // ---------------------------------------------------------------- receitas
 struct Receita { int res, n; int ing[3][2]; bool mesa; };
-#define MAXREC 24
+#define MAXREC 40
 static Receita REC[MAXREC];
 static int g_nRec = 0;
 static void receitasIniciar() {
@@ -198,6 +208,15 @@ static void receitasIniciar() {
             Receita r = { ITEM_FERR0 + m * 4 + t, 1, { { mat[m], qm[t] }, { ITEM_GRAVETO, qg[t] }, { 0, 0 } }, true };
             REC[g_nRec++] = r;
         }
+    // blocos novos
+    { Receita r = { BLOCK_STONE_BRICKS, 4, { { BLOCK_STONE, 4 }, { 0, 0 }, { 0, 0 } }, false }; REC[g_nRec++] = r; }
+    { Receita r = { BLOCK_SANDSTONE, 1, { { BLOCK_SAND, 4 }, { 0, 0 }, { 0, 0 } }, false }; REC[g_nRec++] = r; }
+    static const int blk[4] = { BLOCK_IRON_BLOCK, BLOCK_GOLD_BLOCK, BLOCK_DIAMOND_BLOCK, BLOCK_COAL_BLOCK };
+    static const int mat2[4] = { ITEM_LINGOTE, ITEM_OURO, ITEM_DIAMANTE, ITEM_CARVAO };
+    for (int k = 0; k < 4; k++) {
+        Receita a = { blk[k], 1, { { mat2[k], 9 }, { 0, 0 }, { 0, 0 } }, true }; REC[g_nRec++] = a;
+        Receita b2 = { mat2[k], 9, { { blk[k], 1 }, { 0, 0 }, { 0, 0 } }, false }; REC[g_nRec++] = b2;
+    }
 }
 static const char* nomeItem(int id) {
     static char b[32];
@@ -221,8 +240,41 @@ static const char* nomeItem(int id) {
         case ITEM_OSSO: return "Bone";
         case ITEM_FLECHA: return "Arrow";
         case ITEM_FIO: return "String";
+        case ITEM_OURO: return "Gold Ingot";
+        case ITEM_BIFE_C: return "Raw Beef";
+        case ITEM_BIFE: return "Steak";
+        case ITEM_FRANGO_C: return "Raw Chicken";
+        case ITEM_FRANGO: return "Cooked Chicken";
+        case ITEM_PORCO_C: return "Raw Porkchop";
+        case ITEM_PORCO: return "Cooked Porkchop";
+        case BLOCK_STONE_BRICKS: return "Stone Bricks";
+        case BLOCK_SANDSTONE: return "Sandstone";
+        case BLOCK_IRON_BLOCK: return "Iron Block";
+        case BLOCK_GOLD_BLOCK: return "Gold Block";
+        case BLOCK_DIAMOND_BLOCK: return "Diamond Block";
+        case BLOCK_COAL_BLOCK: return "Coal Block";
+        case BLOCK_ORE_GOLD: return "Gold Ore";
     }
     return "Item";
+}
+// comida: quantos pontos de vida (2 = um coracao) cada item restaura; 0 = nao se come
+static int comidaCura(int id) {
+    switch (id) {
+        case ITEM_BIFE_C: case ITEM_FRANGO_C: case ITEM_PORCO_C: return 2;
+        case ITEM_FRANGO: return 6;
+        case ITEM_BIFE: case ITEM_PORCO: return 8;
+    }
+    return 0;
+}
+// toque com comida na mao: come se a vida nao estiver cheia
+static bool comerNaMao() {
+    if (!sobrevivencia() || vidaJog <= 0 || vidaJog >= 20.0f) return false;
+    int c = comidaCura(idNaMao());
+    if (!c) return false;
+    vidaJog += c; if (vidaJog > 20.0f) vidaJog = 20.0f;
+    invGastar(sel);
+    somTocar("random.eat", 0.8f, 0.9f + (rand() % 20) / 100.0f, CAT_JOGADOR);
+    return true;
 }
 static bool mesaPerto() {   // ha uma mesa de trabalho a ate 3 blocos?
     int px = (int)floorf(pos[0]), py = (int)floorf(pos[1]), pz = (int)floorf(pos[2]);
