@@ -950,6 +950,7 @@ static bool salvarMundo(const char* caminho) {
         ok = fwrite("INV1", 1, 4, f) == 4 && fwrite(v, sizeof(v), 1, f) == 1;
     }
     if (ok) ok = contSalvar(f);   // baus e fornalhas
+    if (ok) { float h[2] = { fomeJog, satJog }; ok = fwrite("HUN1", 1, 4, f) == 4 && fwrite(h, sizeof(h), 1, f) == 1; }
     ok = (fclose(f) == 0) && ok;
     if (ok) ok = rename(tmp, caminho) == 0;
     else remove(tmp);
@@ -959,6 +960,7 @@ static bool salvarMundo(const char* caminho) {
 
 static bool carregarMundo(const char* caminho) {
     if (!caminho[0]) return false;
+    fomeReiniciar();
     FILE* f = fopen(caminho, "rb");
     if (!f) return false;
     char mag[4];
@@ -991,6 +993,9 @@ static bool carregarMundo(const char* caminho) {
                 }
             }
         contCarregar(f);
+        char hm[4]; float h[2];
+        if (fread(hm, 1, 4, f) == 4 && memcmp(hm, "HUN1", 4) == 0 && fread(h, sizeof(h), 1, f) == 1 &&
+            h[0] >= 0 && h[0] <= 20 && h[1] >= 0 && h[1] <= 20) { fomeJog = h[0]; satJog = h[1]; }
     }
     fclose(f);
     if (!ok || s32 < 0 || s32 > 4) return false;
@@ -1057,19 +1062,25 @@ static GLuint criarHud() {
     static const char* armadura[9] = {
         ".KKK.KKK.", "KGGGKGGGK", "KGLGGGLGK", "KGGGGGGGK", ".KGGGGGK.",
         ".KGGGGGK.", ".KGGGGGK.", ".KGGGGGK.", "..KKKKK.." };
+    static const char* coxa[9] = {
+        "....KKKK.", "...KBBBBK", "..KBLBBBK", "..KBBBBBK", "..KBBBBK.",
+        ".KBBBKK..", "KWKBK....", "KWWK.....", ".KK......" };
     static unsigned char p[16 * 32 * 4];
     for (int i = 0; i < 16 * 32 * 4; i++) p[i] = 0;
     for (int y = 0; y < 9; y++)
         for (int x = 0; x < 9; x++) {
-            for (int k = 0; k < 2; k++) {
-                char ch = k == 0 ? coracao[y][x] : armadura[y][x];
+            for (int k = 0; k < 3; k++) {
+                char ch = k == 0 ? coracao[y][x] : k == 1 ? armadura[y][x] : coxa[y][x];
                 unsigned char r = 0, g = 0, b = 0, a = 255;
                 if (ch == '.') a = 0;
                 else if (ch == 'R') { r = 220; g = 30; b = 30; }
                 else if (ch == 'W') { r = 255; g = 170; b = 170; }
                 else if (ch == 'G') { r = 165; g = 165; b = 165; }
                 else if (ch == 'L') { r = 225; g = 225; b = 225; }
-                else if (k == 1) { r = g = b = 60; }
+                else if (k == 2 && ch == 'B') { r = 190; g = 105; b = 40; }
+                else if (k == 2 && ch == 'L') { r = 235; g = 165; b = 85; }
+                else if (k == 2 && ch == 'W') { r = 240; g = 240; b = 225; }
+                else if (k == 1 || k == 2) { r = g = b = 60; }
                 unsigned char* c = &p[(y * 32 + x + k * 9) * 4];
                 c[0] = r; c[1] = g; c[2] = b; c[3] = a;
             }
