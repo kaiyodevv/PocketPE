@@ -257,21 +257,23 @@ static const char* nomeItem(int id) {
     }
     return "Item";
 }
-// comida: quantos pontos de vida (2 = um coracao) cada item restaura; 0 = nao se come
+// comida: quantos pontos de fome (2 = uma coxinha) cada item restaura; 0 = nao se come
 static int comidaCura(int id) {
     switch (id) {
-        case ITEM_BIFE_C: case ITEM_FRANGO_C: case ITEM_PORCO_C: return 2;
+        case ITEM_BIFE_C: case ITEM_PORCO_C: return 3;
+        case ITEM_FRANGO_C: return 2;
         case ITEM_FRANGO: return 6;
         case ITEM_BIFE: case ITEM_PORCO: return 8;
     }
     return 0;
 }
-// toque com comida na mao: come se a vida nao estiver cheia
+// toque com comida na mao: come se a fome nao estiver cheia
 static bool comerNaMao() {
-    if (!sobrevivencia() || vidaJog <= 0 || vidaJog >= 20.0f) return false;
+    if (!sobrevivencia() || vidaJog <= 0 || fomeJog >= 20.0f) return false;
     int c = comidaCura(idNaMao());
     if (!c) return false;
-    vidaJog += c; if (vidaJog > 20.0f) vidaJog = 20.0f;
+    fomeJog += c; if (fomeJog > 20.0f) fomeJog = 20.0f;
+    satJog += c * 0.6f; if (satJog > fomeJog) satJog = fomeJog;
     invGastar(sel);
     somTocar("random.eat", 0.8f, 0.9f + (rand() % 20) / 100.0f, CAT_JOGADOR);
     return true;
