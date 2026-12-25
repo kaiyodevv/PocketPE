@@ -77,6 +77,10 @@ static void desenhar(Tela* t, bool comHud) {
         static const float lim[4] = { 24, 40, 64, 120 };
         g_distMax = sub ? 20.0f : lim[optDist()] + 8.0f;
     }
+    int nDesenhos = 0;
+    for (int passo = 0; passo < 2; passo++) {   // passo 1 = rede de seguranca: se o corte tirou tudo, desenha sem cortar
+    if (passo == 1) { if (nDesenhos > 0) break; g_resgates++; }
+    bool corta = passo == 0;
     for (int cx = 0; cx < CHUNKS; cx++)
         for (int cz = 0; cz < CHUNKS; cz++) {
             std::vector<Vertice>& m = malha[cx][cz];
@@ -84,7 +88,7 @@ static void desenhar(Tela* t, bool comHud) {
             float ddx = cx * 16 + 8 - pos[0], ddz = cz * 16 + 8 - pos[2];
             if (sqrtf(ddx * ddx + ddz * ddz) > g_distMax + 4) continue;
             float bx = cx * 16.0f, bz = cz * 16.0f;
-            if (!caixaVisivel(bx, 0, bz, bx + 16, WORLD_H, bz + 16)) continue;
+            if (corta && !caixaVisivel(bx, 0, bz, bx + 16, WORLD_H, bz + 16)) continue;
             glVertexPointer(3, GL_FLOAT, sizeof(Vertice), &m[0].x);
             glTexCoordPointer(2, GL_FLOAT, sizeof(Vertice), &m[0].u);
             glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertice), m[0].cor);
@@ -93,16 +97,17 @@ static void desenhar(Tela* t, bool comHud) {
                 bool ve = false;
                 if (sec < NSEC) {
                     int a = sec ? g_secFim[cx][cz][sec - 1] : 0, b = g_secFim[cx][cz][sec];
-                    ve = b > a && caixaVisivel(bx, sec * 16.0f, bz, bx + 16, sec * 16.0f + 16, bz + 16);
+                    ve = b > a && (!corta || caixaVisivel(bx, sec * 16.0f, bz, bx + 16, sec * 16.0f + 16, bz + 16));
                 }
                 if (ve && ini < 0) ini = sec ? g_secFim[cx][cz][sec - 1] : 0;
                 if (!ve && ini >= 0) {
                     int fim = g_secFim[cx][cz][sec - 1];
-                    if (fim > ini) glDrawArrays(GL_TRIANGLES, ini, (GLsizei)(fim - ini));
+                    if (fim > ini) { glDrawArrays(GL_TRIANGLES, ini, (GLsizei)(fim - ini)); nDesenhos++; }
                     ini = -1;
                 }
             }
         }
+    }
 
     tmedia(g_msT, qa); qa = agora();
     // itens soltos e criaturas
