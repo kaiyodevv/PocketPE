@@ -24,19 +24,21 @@ static float mWrap(float a) { while (a > 180.0f) a -= 360.0f; while (a < -180.0f
 // ---------------------------------------------------------------- vida do jogador
 static float vidaJog = 20.0f;      // 20 = 10 coracoes
 static float jogInv = 0, flashJog = 0, kbJx = 0, kbJz = 0, msgMorte = 0, regenJog = 0;
+static float fomeJog = 20.0f, satJog = 5.0f, exaustJog = 0, fomeT = 0;   // fome 20 = 10 coxinhas
+static void fomeReiniciar() { fomeJog = 20.0f; satJog = 5.0f; exaustJog = 0; fomeT = 0; }
 static float yTopoQueda = 0;       // altura mais alta desde que saiu do chao (dano de queda)
 
 static int dificuldade() { return g_opt[0][0]; }   // 0 pacifico, 1 facil, 2 normal, 3 dificil
 
 static void jogadorReviver() {
-    vidaJog = 20.0f; jogInv = 1.0f; flashJog = 0; kbJx = kbJz = 0; regenJog = 0;
+    vidaJog = 20.0f; jogInv = 1.0f; flashJog = 0; kbJx = kbJz = 0; regenJog = 0; fomeReiniciar();
     nascer();
     vy = 0; noChao = false; yTopoQueda = pos[1];
 }
 
 static void jogadorDano(float d, float fx, float fz, bool recuo = true) {
     if (modoAtual != 0 || d <= 0 || jogInv > 0 || vidaJog <= 0) return;
-    vidaJog -= d;
+    vidaJog -= d; exaustJog += 0.3f;
     jogInv = 0.5f; flashJog = 0.45f;
     float dx = pos[0] - fx, dz = pos[2] - fz, l = sqrtf(dx * dx + dz * dz);
     if (recuo && l > 0.001f) { kbJx = dx / l * 5.0f; kbJz = dz / l * 5.0f; }
@@ -596,9 +598,27 @@ static void mobsAtualizar(float dt) {
             jogadorReviver();
         }
     }
-    if (modoAtual == 0 && vidaJog > 0 && vidaJog < 20) {
-        regenJog += dt;
-        if (regenJog >= 4.0f) { regenJog = 0; vidaJog += 1; if (vidaJog > 20) vidaJog = 20; }
+    if (modoAtual == 0 && vidaJog > 0) {
+        // fome: andar, correr e pular cansam; ao acumular 4 de cansaco gasta saturacao e depois fome
+        static float uX = 0, uZ = 0; static bool uChao = false, uOk = false;
+        if (uOk) {
+            float dx = pos[0] - uX, dz = pos[2] - uZ, dd = sqrtf(dx * dx + dz * dz);
+            if (dd < 2.0f) exaustJog += dd * (g_correr ? 0.1f : 0.01f);
+            if (uChao && !noChao && vy > 3.0f) exaustJog += g_correr ? 0.2f : 0.05f;
+        }
+        uX = pos[0]; uZ = pos[2]; uChao = noChao; uOk = true;
+        if (exaustJog >= 4.0f) {
+            exaustJog -= 4.0f;
+            if (satJog > 0) { satJog -= 1.0f; if (satJog < 0) satJog = 0; }
+            else if (fomeJog > 0) fomeJog -= 1.0f;
+        }
+        if (fomeJog >= 18.0f && vidaJog < 20) {
+            regenJog += dt;
+            if (regenJog >= 4.0f) { regenJog = 0; vidaJog += 1; if (vidaJog > 20) vidaJog = 20; exaustJog += 3.0f; }
+        } else if (fomeJog <= 0) {
+            regenJog += dt;
+            if (regenJog >= 4.0f) { regenJog = 0; if (vidaJog > 1 || dificuldade() == 3) { jogInv = 0; jogadorDano(1.0f, pos[0], pos[2], false); } }
+        } else regenJog = 0;
     }
 
     // novos mobs
